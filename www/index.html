@@ -1,0 +1,3142 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Авиа-краш-песочница — Three.js</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #0a0e17; color: #f1f5f9;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    user-select: none; touch-action: none;
+  }
+  #canvas-wrap { position: fixed; inset: 0; width: 100%; height: 100%; }
+  canvas { display: block; width: 100%; height: 100%; outline: none; }
+
+  .hud-glass {
+    background: rgba(10, 15, 28, 0.68);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+
+  /* Single clean Top Bar: Telemetry left + 3 compact buttons right (NEVER wraps or overlaps) */
+  #hud-top {
+    position: fixed;
+    top: max(8px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    z-index: 30;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  #hud-telemetry {
+    pointer-events: auto;
+    padding: 7px 11px;
+    min-width: 0;
+    max-width: calc(100% - 170px);
+  }
+  #tel-aircraft {
+    font-size: 12.5px; font-weight: 700; color: #fff;
+    display: flex; align-items: center; gap: 6px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    margin-bottom: 4px;
+  }
+  .badge-num {
+    flex: 0 0 auto;
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 18px; height: 18px; border-radius: 5px;
+    background: rgba(56, 189, 248, 0.25); border: 1px solid rgba(56, 189, 248, 0.5);
+    color: #7dd3fc; font-size: 10.5px; font-weight: 700;
+  }
+  .tel-grid {
+    display: flex; flex-wrap: nowrap; gap: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .tel-item { white-space: nowrap; }
+  .tel-item .lbl { font-size: 9px; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; }
+  .tel-item .val { font-size: 12px; font-weight: 600; color: #f8fafc; }
+  #tel-thr-bar {
+    margin-top: 4px; height: 3px; width: 100%; border-radius: 2px;
+    background: rgba(255,255,255,0.12); overflow: hidden;
+  }
+  #tel-thr-fill {
+    height: 100%; width: 50%; border-radius: 2px;
+    background: linear-gradient(90deg, #38bdf8, #fbbf24, #ef4444);
+    transition: width 0.08s linear;
+  }
+
+  #hud-actions {
+    pointer-events: auto;
+    display: flex; flex-wrap: nowrap; align-items: center; gap: 6px;
+    flex: 0 0 auto;
+  }
+  .btn {
+    appearance: none; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(10, 15, 28, 0.68); color: #e2e8f0;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    padding: 7px 10px; border-radius: 10px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all 0.14s ease; font-family: inherit;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    white-space: nowrap; line-height: 1;
+  }
+  .btn:hover { background: rgba(30, 41, 59, 0.85); border-color: rgba(255,255,255,0.34); color: #fff; }
+  .btn:active { transform: scale(0.95); }
+  .btn.active {
+    background: rgba(14, 165, 233, 0.36); border-color: rgba(56, 189, 248, 0.78); color: #fff;
+  }
+  .btn.warn.active {
+    background: rgba(245, 158, 11, 0.36); border-color: rgba(251, 191, 36, 0.85); color: #fff;
+  }
+  .icon-btn { width: 36px; height: 36px; padding: 0; font-size: 15px; }
+
+  /* Collapsible Menu Drawer (holds ALL options cleanly with zero overlap) */
+  #menu-drawer {
+    position: fixed;
+    top: calc(max(8px, env(safe-area-inset-top)) + 48px);
+    right: max(8px, env(safe-area-inset-right));
+    z-index: 40;
+    width: min(320px, calc(100vw - 16px));
+    max-height: calc(100vh - 76px);
+    overflow-y: auto;
+    padding: 12px;
+    background: rgba(10, 15, 28, 0.92);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 14px;
+    box-shadow: 0 20px 44px rgba(0,0,0,0.55);
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+  }
+  #menu-drawer.open { display: flex; }
+  .menu-sec-title {
+    font-size: 10px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.08em; color: #94a3b8; margin-bottom: 5px;
+  }
+  .menu-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .menu-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+  .menu-btn {
+    appearance: none; border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(30, 41, 59, 0.55); color: #e2e8f0;
+    padding: 7px 6px; border-radius: 8px; font-size: 11.5px; font-weight: 600;
+    cursor: pointer; font-family: inherit; text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: all 0.12s ease;
+  }
+  .menu-btn:hover { background: rgba(51, 65, 85, 0.78); color: #fff; }
+  .menu-btn.active {
+    background: rgba(56, 189, 248, 0.34); border-color: rgba(56, 189, 248, 0.75); color: #fff;
+  }
+  .menu-btn.scn.active {
+    background: rgba(249, 115, 22, 0.34); border-color: rgba(251, 146, 60, 0.78); color: #ffedd5;
+  }
+  .menu-btn.warn.active {
+    background: rgba(245, 158, 11, 0.34); border-color: rgba(251, 191, 36, 0.8); color: #fff;
+  }
+
+  /* Center Status Banner (below top bar) */
+  #hud-status {
+    position: fixed;
+    top: calc(max(8px, env(safe-area-inset-top)) + 68px);
+    left: 50%; transform: translateX(-50%);
+    z-index: 25; padding: 6px 14px; font-size: 13px; font-weight: 700;
+    letter-spacing: 0.01em; text-align: center;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+    white-space: nowrap; max-width: calc(100vw - 24px); overflow: hidden; text-overflow: ellipsis;
+  }
+  #hud-status.show { opacity: 1; }
+  #hud-status.crash { background: rgba(153, 27, 27, 0.88); border-color: rgba(248, 113, 113, 0.65); color: #fecaca; }
+  #hud-status.good { background: rgba(6, 95, 70, 0.84); border-color: rgba(52, 211, 153, 0.6); color: #d1fae5; }
+
+  /* Optional wide-screen bottom scenario strip (hidden on small screens so NOTHING overlaps) */
+  #hud-bottom {
+    position: fixed;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: 50%; transform: translateX(-50%);
+    z-index: 20;
+    display: none;
+    gap: 4px; padding: 4px;
+  }
+  @media (min-width: 820px) {
+    #hud-bottom { display: flex; }
+  }
+  .pill {
+    appearance: none; border: 1px solid transparent; background: transparent;
+    color: #cbd5e1; padding: 5px 10px; border-radius: 8px;
+    font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    transition: all 0.14s ease; font-family: inherit;
+  }
+  .pill:hover { background: rgba(255,255,255,0.1); color: #fff; }
+  .pill.scn.active {
+    background: rgba(249, 115, 22, 0.34); border-color: rgba(251, 146, 60, 0.72); color: #ffedd5;
+  }
+
+  /* Bottom-left Flight Controls: Joystick / Yoke / Buttons */
+  #touch-controls {
+    position: fixed;
+    left: max(14px, env(safe-area-inset-left));
+    bottom: max(14px, env(safe-area-inset-bottom));
+    z-index: 22;
+    display: flex; align-items: flex-end;
+    pointer-events: none;
+  }
+  .ctrl-panel { display: none; pointer-events: auto; }
+  .ctrl-panel.active { display: flex; }
+
+  /* 1. Round Joystick (UP -> nose DOWN, DOWN -> nose UP) */
+  #joystick-zone {
+    width: 122px; height: 122px; border-radius: 50%;
+    position: relative;
+    background: radial-gradient(circle at center, rgba(56,189,248,0.12) 0%, rgba(15,23,42,0.62) 72%, rgba(15,23,42,0.82) 100%);
+    border: 2px solid rgba(148, 163, 184, 0.38);
+    box-shadow: 0 10px 26px rgba(0,0,0,0.45), inset 0 0 18px rgba(56,189,248,0.14);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    touch-action: none; align-items: center; justify-content: center;
+  }
+  #joystick-zone::before, #joystick-zone::after {
+    content: ''; position: absolute; background: rgba(255,255,255,0.11); pointer-events: none;
+  }
+  #joystick-zone::before { width: 1px; height: 78%; left: 50%; top: 11%; }
+  #joystick-zone::after  { height: 1px; width: 78%; top: 50%; left: 11%; }
+  .joy-lbl {
+    position: absolute; font-size: 9px; font-weight: 700; color: rgba(226,232,240,0.6);
+    letter-spacing: 0.04em; pointer-events: none; text-transform: uppercase;
+  }
+  .joy-lbl.top { top: 6px; left: 50%; transform: translateX(-50%); }
+  .joy-lbl.bot { bottom: 6px; left: 50%; transform: translateX(-50%); }
+  #joystick-knob {
+    width: 48px; height: 48px; border-radius: 50%;
+    position: absolute; left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle at 32% 30%, #7dd3fc 0%, #0284c7 62%, #0c4a6e 100%);
+    border: 2px solid rgba(255,255,255,0.68);
+    box-shadow: 0 6px 14px rgba(0,0,0,0.55);
+    pointer-events: none;
+    transition: transform 0.05s linear;
+  }
+
+  /* 2. Aviation Yoke (Штурвал) */
+  #yoke-zone {
+    width: 126px; height: 126px; border-radius: 50%;
+    position: relative;
+    background: rgba(15, 23, 42, 0.58);
+    border: 2px solid rgba(148, 163, 184, 0.34);
+    box-shadow: 0 10px 26px rgba(0,0,0,0.45);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    touch-action: none; align-items: center; justify-content: center;
+  }
+  #yoke-svg {
+    width: 108px; height: 108px; pointer-events: none;
+    transform-origin: center center;
+    transition: transform 0.04s linear;
+    filter: drop-shadow(0 4px 8px rgba(0,0,0,0.55));
+  }
+  .yoke-hint {
+    position: absolute; bottom: 5px; left: 50%; transform: translateX(-50%);
+    font-size: 9px; font-weight: 600; color: rgba(226,232,240,0.65);
+    pointer-events: none; white-space: nowrap;
+  }
+
+  /* 3. Classic Buttons */
+  #buttons-zone {
+    flex-direction: row; align-items: flex-end; gap: 8px;
+  }
+  .pad-cluster { display: grid; gap: 5px; pointer-events: auto; }
+  .dpad { grid-template-columns: repeat(3, 40px); grid-template-rows: repeat(3, 40px); }
+  .yaw-pad { grid-template-columns: repeat(2, 40px); grid-template-rows: 40px; }
+  .tbtn {
+    appearance: none; border: 1px solid rgba(255,255,255,0.22);
+    background: rgba(15, 23, 42, 0.64); color: #f8fafc;
+    border-radius: 10px; font-size: 13px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    touch-action: none;
+  }
+  .tbtn:active, .tbtn.pressed { background: rgba(56, 189, 248, 0.48); border-color: #38bdf8; }
+
+  /* Horizontal Course/Heading (Курс) Slider — right of center, above Throttle */
+  #course-box {
+    position: fixed;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 168px);
+    z-index: 22;
+    padding: 7px 10px;
+    width: 174px;
+    display: flex; flex-direction: column; gap: 5px;
+    pointer-events: auto;
+  }
+  .course-row { display: flex; align-items: center; gap: 6px; }
+  .course-row input[type="range"] { flex: 1 1 auto; min-width: 0; }
+  #btn-course-reset {
+    flex: 0 0 auto;
+    appearance: none;
+    width: 24px; height: 24px; border-radius: 7px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(30, 41, 59, 0.78); color: #e2e8f0;
+    font-size: 13px; line-height: 1; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: all 0.12s ease;
+  }
+  #btn-course-reset:hover { background: rgba(56, 189, 248, 0.32); border-color: #38bdf8; color: #fff; }
+  #btn-course-reset:active { transform: scale(0.92); }
+  #course-head {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 9px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.05em; color: #cbd5e1;
+  }
+  #course-val { color: #7dd3fc; font-variant-numeric: tabular-nums; }
+  #course-slider {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 8px; border-radius: 4px;
+    background: linear-gradient(90deg, rgba(251,146,60,0.8) 0%, rgba(148,163,184,0.45) 50%, rgba(56,189,248,0.85) 100%);
+    outline: none; touch-action: none;
+  }
+  #course-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 20px; height: 20px; border-radius: 50%;
+    background: #f8fafc; border: 2px solid #0284c7;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.5); cursor: pointer;
+  }
+  #course-slider::-moz-range-thumb {
+    width: 20px; height: 20px; border-radius: 50%;
+    background: #f8fafc; border: 2px solid #0284c7;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.5); cursor: pointer;
+  }
+
+  /* Bottom-right Throttle Slider */
+  #throttle-box {
+    position: fixed;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(14px, env(safe-area-inset-bottom));
+    z-index: 22;
+    padding: 8px 9px;
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    pointer-events: auto;
+  }
+  #throttle-box .t-lbl {
+    font-size: 9px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.05em; color: #cbd5e1;
+  }
+  #throttle-slider-wrap {
+    width: 30px; height: 108px; display: flex; align-items: center; justify-content: center;
+  }
+  #throttle-slider {
+    -webkit-appearance: none; appearance: none;
+    width: 102px; height: 10px; border-radius: 5px;
+    background: linear-gradient(90deg, #38bdf8 0%, #fbbf24 55%, #ef4444 100%);
+    outline: none; transform: rotate(-90deg);
+    touch-action: none;
+  }
+  #throttle-slider::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 22px; height: 22px; border-radius: 50%;
+    background: #f8fafc; border: 2px solid #0284c7;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.5); cursor: pointer;
+  }
+
+  /* Help Modal */
+  #help-modal {
+    position: fixed; inset: 0; z-index: 60;
+    background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(8px);
+    display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  #help-modal.open { display: flex; }
+  .help-card {
+    max-width: 460px; width: 100%; max-height: 88vh; overflow-y: auto;
+    padding: 18px 20px;
+    background: rgba(15, 23, 42, 0.95); border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 16px; box-shadow: 0 24px 48px rgba(0,0,0,0.5);
+  }
+  .help-card h2 { font-size: 16px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+  .help-list { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; font-size: 12.5px; color: #cbd5e1; }
+  .help-list .k {
+    font-weight: 600; color: #7dd3fc;
+    background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.28);
+    padding: 1px 7px; border-radius: 6px; font-size: 11px; text-align: center;
+  }
+
+  /* Start Orientation Picker Modal */
+  #orient-start {
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(2, 6, 23, 0.8);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    display: flex; align-items: center; justify-content: center; padding: 18px;
+  }
+  #orient-start.hidden { display: none; }
+  .orient-card {
+    width: 100%; max-width: 420px; padding: 24px 20px; text-align: center;
+    background: rgba(15, 23, 42, 0.94);
+    border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 18px; box-shadow: 0 24px 56px rgba(0,0,0,0.55);
+  }
+  .orient-card h2 { font-size: 19px; font-weight: 700; color: #f8fafc; margin-bottom: 6px; }
+  .orient-card p { font-size: 13px; color: #94a3b8; margin-bottom: 18px; }
+  .orient-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .orient-btn {
+    appearance: none; cursor: pointer; font-family: inherit;
+    background: rgba(30, 41, 59, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 14px; padding: 16px 10px; color: #f1f5f9;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    transition: all 0.16s ease;
+  }
+  .orient-btn:hover, .orient-btn:active {
+    background: rgba(14, 165, 233, 0.28);
+    border-color: rgba(56, 189, 248, 0.8);
+  }
+  .orient-icon {
+    border: 2.5px solid #7dd3fc; border-radius: 6px;
+    background: rgba(56, 189, 248, 0.14);
+  }
+  .orient-icon.land { width: 52px; height: 32px; }
+  .orient-icon.port { width: 30px; height: 48px; }
+  .orient-btn strong { font-size: 14px; }
+  .orient-btn span { font-size: 11px; color: #94a3b8; }
+
+  /* Landscape Rotate Prompt on Portrait Phones */
+  #rotate-overlay {
+    position: fixed; inset: 0; z-index: 90;
+    background: rgba(2, 6, 23, 0.92); backdrop-filter: blur(10px);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    gap: 14px; text-align: center; padding: 24px;
+  }
+  #rotate-overlay .rot-icon { font-size: 44px; animation: rotHint 1.8s ease-in-out infinite; }
+  @keyframes rotHint {
+    0%, 100% { transform: rotate(0deg); }
+    45%, 65% { transform: rotate(-90deg); }
+  }
+  #rotate-overlay h3 { font-size: 18px; color: #f8fafc; }
+  #rotate-overlay p { font-size: 13px; color: #94a3b8; max-width: 280px; }
+  #rotate-overlay .rot-btns { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
+  body.mode-portrait #rotate-overlay { display: none !important; }
+  @media (orientation: portrait) and (max-width: 820px) {
+    body.mode-landscape #rotate-overlay:not(.dismissed) { display: flex; }
+  }
+
+  /* Compact sizing on small/short screens */
+  @media (max-width: 600px) {
+    #joystick-zone { width: 108px; height: 108px; }
+    #joystick-knob { width: 42px; height: 42px; }
+    #yoke-zone { width: 112px; height: 112px; }
+    #yoke-svg { width: 96px; height: 96px; }
+    #throttle-slider-wrap { height: 90px; }
+    #throttle-slider { width: 84px; }
+    #course-box { width: 152px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 148px); }
+  }
+  @media (max-height: 440px) {
+    #hud-telemetry { padding: 5px 9px; }
+    #tel-aircraft { font-size: 11.5px; margin-bottom: 2px; }
+    .tel-item .lbl { display: none; }
+    .tel-item .val { font-size: 11.5px; }
+    .icon-btn { width: 32px; height: 32px; font-size: 14px; }
+    #menu-drawer { top: 44px; max-height: calc(100vh - 54px); }
+    #joystick-zone { width: 104px; height: 104px; }
+    #joystick-knob { width: 40px; height: 40px; }
+    #yoke-zone { width: 108px; height: 108px; }
+    #yoke-svg { width: 92px; height: 92px; }
+    #throttle-slider-wrap { height: 84px; }
+    #throttle-slider { width: 78px; }
+    #course-box { width: 146px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 138px); }
+  }
+</style>
+</head>
+<body>
+<div id="canvas-wrap"></div>
+
+<!-- Clean Non-Overlapping Top Bar -->
+<div id="hud-top">
+  <div id="hud-telemetry" class="hud-glass">
+    <div id="tel-aircraft"><span class="badge-num" id="tel-num">1</span><span id="tel-name">Boeing 737-800</span></div>
+    <div class="tel-grid">
+      <div class="tel-item"><div class="lbl" id="lbl-spd">Скор.</div><div class="val" id="tel-spd">0 км/ч</div></div>
+      <div class="tel-item"><div class="lbl" id="lbl-alt">Выс.</div><div class="val" id="tel-alt">0 м</div></div>
+      <div class="tel-item"><div class="lbl" id="lbl-thr">Тяга</div><div class="val" id="tel-thr">0%</div></div>
+    </div>
+    <div id="tel-thr-bar"><div id="tel-thr-fill"></div></div>
+  </div>
+
+  <div id="hud-actions">
+    <button class="btn active" id="btn-gear" title="Убрать / выпустить шасси (G)" aria-label="Шасси">🛞 <span id="gear-txt">Шасси</span></button>
+    <button class="btn icon-btn" id="btn-cam" title="Сменить камеру (C)" aria-label="Камера">🎥</button>
+    <button class="btn icon-btn" id="btn-reset" title="Заново (R)" aria-label="Заново">↻</button>
+    <button class="btn" id="btn-menu" title="Меню настроек" aria-label="Меню">☰ <span id="menu-txt">Меню</span></button>
+  </div>
+</div>
+
+<!-- Collapsible Menu Drawer (ALL settings, aircraft, scenarios, modes) -->
+<div id="menu-drawer">
+  <div>
+    <div class="menu-sec-title" id="lbl-ctrl-sec">Управление (левый нижний угол)</div>
+    <div class="menu-grid-3" id="ctrl-switch">
+      <button class="menu-btn active" data-ctrl="joystick">Джойстик</button>
+      <button class="menu-btn" data-ctrl="yoke">Штурвал</button>
+      <button class="menu-btn" data-ctrl="buttons">Кнопки</button>
+    </div>
+  </div>
+
+  <div>
+    <div class="menu-sec-title" id="lbl-scn-sec">Сценарий</div>
+    <div class="menu-grid-3" id="menu-scn-bar">
+      <button class="menu-btn scn active" data-scn="0">Старт</button>
+      <button class="menu-btn scn" data-scn="1">F1 Полоса</button>
+      <button class="menu-btn scn" data-scn="2">F2 Стена</button>
+      <button class="menu-btn scn" data-scn="3">F3 Гудзон</button>
+      <button class="menu-btn scn" data-scn="4">F4 Гора</button>
+    </div>
+  </div>
+
+  <div>
+    <div class="menu-sec-title" id="lbl-ac-sec">Техника (1–7)</div>
+    <div class="menu-grid-2" id="ac-bar"></div>
+  </div>
+
+  <div>
+    <div class="menu-sec-title" id="lbl-env-sec">Окружение</div>
+    <div class="menu-grid-2">
+      <button class="menu-btn" id="btn-rain">Дождь (P)</button>
+      <button class="menu-btn" id="btn-night">Ночь (N)</button>
+      <button class="menu-btn warn" id="btn-slow">Слоу-мо (TAB)</button>
+      <button class="menu-btn active" id="btn-audio">Звук: Вкл</button>
+    </div>
+  </div>
+
+  <div>
+    <div class="menu-sec-title" id="lbl-lang-sec">Язык / Language</div>
+    <div class="menu-grid-2" id="lang-switch">
+      <button class="menu-btn active" data-lang="ru">Русский</button>
+      <button class="menu-btn" data-lang="en">English</button>
+    </div>
+  </div>
+
+  <div class="menu-grid-2">
+    <button class="menu-btn" id="btn-orient">Экран: Выбор</button>
+    <button class="menu-btn" id="btn-help">? Справка</button>
+  </div>
+</div>
+
+<!-- Center Status Banner -->
+<div id="hud-status" class="hud-glass"></div>
+
+<!-- Wide-screen Scenario Strip (hidden on narrow/mobile screens) -->
+<div id="hud-bottom" class="hud-glass">
+  <button class="pill scn active" data-scn="0">Старт</button>
+  <button class="pill scn" data-scn="1">F1 Полоса</button>
+  <button class="pill scn" data-scn="2">F2 Стена</button>
+  <button class="pill scn" data-scn="3">F3 Гудзон</button>
+  <button class="pill scn" data-scn="4">F4 Гора</button>
+</div>
+
+<!-- Bottom-left flight controls (all 3 selectable) -->
+<div id="touch-controls">
+  <!-- 1. Round Joystick (UP -> nose down, DOWN -> nose up) -->
+  <div id="joystick-zone" class="ctrl-panel active" aria-label="Круглый джойстик">
+    <span class="joy-lbl top" id="lbl-joy-top">Вниз</span>
+    <span class="joy-lbl bot" id="lbl-joy-bot">Вверх</span>
+    <div id="joystick-knob"></div>
+  </div>
+
+  <!-- 2. Aviation Yoke (Штурвал) -->
+  <div id="yoke-zone" class="ctrl-panel" aria-label="Штурвал">
+    <svg id="yoke-svg" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <circle cx="60" cy="60" r="46" stroke="rgba(148,163,184,0.35)" stroke-width="2" stroke-dasharray="4 4"/>
+      <path d="M22 44 C18 44, 15 48, 15 56 L15 74 C15 80, 19 84, 24 84 C29 84, 33 80, 33 74 L33 65 L87 65 L87 74 C87 80, 91 84, 96 84 C101 84, 105 80, 105 74 L105 56 C105 48, 102 44, 98 44 C93 44, 89 48, 89 54 L31 54 C31 48, 27 44, 22 44 Z" fill="#1e293b" stroke="#94a3b8" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M51 65 L51 98 C51 103, 55 106, 60 106 C65 106, 69 103, 69 98 L69 65" fill="#0f172a" stroke="#64748b" stroke-width="3"/>
+      <rect x="44" y="49" width="32" height="22" rx="6" fill="#0c4a6e" stroke="#38bdf8" stroke-width="2.5"/>
+      <circle cx="60" cy="60" r="5" fill="#e0f2fe"/>
+      <circle cx="24" cy="54" r="3.5" fill="#38bdf8"/>
+      <circle cx="96" cy="54" r="3.5" fill="#38bdf8"/>
+    </svg>
+    <span class="yoke-hint" id="lbl-yoke-hint">Штурвал</span>
+  </div>
+
+  <!-- 3. Classic Buttons -->
+  <div id="buttons-zone" class="ctrl-panel" aria-label="Кнопки управления">
+    <div class="pad-cluster dpad">
+      <div></div><button class="tbtn" data-key="ArrowUp" title="Нос вниз">▼</button><div></div>
+      <button class="tbtn" data-key="ArrowLeft" title="Крен влево">◄</button>
+      <button class="tbtn" data-key="ArrowDown" title="Нос вверх">▲</button>
+      <button class="tbtn" data-key="ArrowRight" title="Крен вправо">►</button>
+    </div>
+    <div class="pad-cluster yaw-pad">
+      <button class="tbtn" data-key="KeyA" title="Рыскание влево">A</button>
+      <button class="tbtn" data-key="KeyD" title="Рыскание вправо">D</button>
+    </div>
+  </div>
+</div>
+
+<!-- Course / Heading (Курс) Slider — right of center, above Throttle -->
+<div id="course-box" class="hud-glass">
+  <div id="course-head">
+    <span id="lbl-course">Курс</span>
+    <span id="course-val">0</span>
+  </div>
+  <div class="course-row">
+    <input type="range" id="course-slider" min="-100" max="100" step="1" value="0" aria-label="Курс (поворот влево/вправо)">
+    <button id="btn-course-reset" type="button" title="Сбросить курс в 0" aria-label="Сбросить курс">↺</button>
+  </div>
+</div>
+
+<!-- Right-bottom Throttle Slider -->
+<div id="throttle-box" class="hud-glass">
+  <div class="t-lbl" id="lbl-thr-box">Тяга</div>
+  <div id="throttle-slider-wrap">
+    <input type="range" id="throttle-slider" min="0" max="100" step="1" value="50" aria-label="Тяга двигателя">
+  </div>
+  <div class="t-lbl" id="throttle-val">50%</div>
+</div>
+
+<!-- Start Orientation Choice -->
+<div id="orient-start" role="dialog" aria-modal="true" aria-label="Выбор ориентации экрана">
+  <div class="orient-card">
+    <h2 id="orient-title">Авиа-краш-песочница</h2>
+    <p id="orient-sub">Выбери, как удобнее играть на этом экране:</p>
+    <div class="menu-grid-2" style="margin-bottom:14px;" id="start-lang-switch">
+      <button class="menu-btn active" data-lang="ru">Русский</button>
+      <button class="menu-btn" data-lang="en">English</button>
+    </div>
+    <div class="orient-grid">
+      <button class="orient-btn" id="choose-landscape">
+        <div class="orient-icon land"></div>
+        <strong id="orient-land-t">Горизонтально</strong>
+        <span id="orient-land-s">Широкий обзор</span>
+      </button>
+      <button class="orient-btn" id="choose-portrait">
+        <div class="orient-icon port"></div>
+        <strong id="orient-port-t">Вертикально</strong>
+        <span id="orient-port-s">Одной или двумя руками</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Landscape Rotate Prompt on Portrait Phones -->
+<div id="rotate-overlay">
+  <div class="rot-icon">📱</div>
+  <h3 id="rot-title">Поверните телефон горизонтально</h3>
+  <p id="rot-desc">Чтобы перейти в альбомный режим, поверните экран или нажмите «Во весь экран».</p>
+  <div class="rot-btns">
+    <button class="btn active" id="btn-go-landscape">Во весь экран</button>
+    <button class="btn" id="btn-dismiss-rotate">Продолжить</button>
+  </div>
+</div>
+
+<!-- Help Modal -->
+<div id="help-modal">
+  <div class="help-card">
+    <h2>Управление <button class="btn" id="btn-help-close">Закрыть</button></h2>
+    <div class="help-list">
+      <div class="k">1 – 7</div><div>Выбор самолёта или вертолёта</div>
+      <div class="k">Джойстик</div><div>Тянешь вверх = нос вниз, вниз = нос вверх</div>
+      <div class="k">Штурвал</div><div>Поворот = крен + рыскание, вверх/вниз = тангаж</div>
+      <div class="k">Стрелки</div><div>Тангаж и крен (Вниз = нос вверх)</div>
+      <div class="k">Курс / A, D</div><div>Поворот влево / вправо (ползунок справа выше газа)</div>
+      <div class="k">W / S</div><div>Тяга двигателя (или ползунок справа)</div>
+      <div class="k">F1 – F4</div><div>Полоса / Стена / Вода / Гора</div>
+      <div class="k">R / C</div><div>Заново / Сменить камеру</div>
+      <div class="k">P / N</div><div>Дождь / Ночной режим</div>
+      <div class="k">TAB</div><div>Замедление времени (слоу-мо)</div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+'use strict';
+
+// ============================================================
+// КОНСТАНТЫ И МАТЕМАТИКА (точное соответствие flight_crash.py)
+// ============================================================
+const G = 9.81;
+
+// Детерминированный ГПСЧ (эквивалент random.Random(7))
+let _seed = 7;
+function rnd() {
+  _seed = (_seed * 1664525 + 1013904223) >>> 0;
+  return _seed / 4294967296;
+}
+function rndRange(a, b) { return a + (b - a) * rnd(); }
+function rndChoice(arr) { return arr[Math.floor(rnd() * arr.length)]; }
+function randn() {
+  let u = 0, v = 0;
+  while (u === 0) u = Math.random();
+  while (v === 0) v = Math.random();
+  return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+}
+function clamp(x, lo, hi) { return x < lo ? lo : x > hi ? hi : x; }
+
+// Векторные утилиты (обычные массивы [x,y,z])
+function V(x, y, z) { return [x, y, z]; }
+function vAdd(a, b) { return [a[0]+b[0], a[1]+b[1], a[2]+b[2]]; }
+function vSub(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
+function vScale(a, s) { return [a[0]*s, a[1]*s, a[2]*s]; }
+function vDot(a, b) { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }
+function vCross(a, b) {
+  return [a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]];
+}
+function vLen(a) { return Math.sqrt(a[0]*a[0] + a[1]*a[1] + a[2]*a[2]); }
+function vNorm(a) {
+  const l = vLen(a) + 1e-9;
+  return [a[0]/l, a[1]/l, a[2]/l];
+}
+function vDist(a, b) { return vLen(vSub(a, b)); }
+
+// Матрица 3x3 (row-major, длина 9)
+function m3Eye() { return [1,0,0, 0,1,0, 0,0,1]; }
+function m3Mul(A, B) {
+  return [
+    A[0]*B[0]+A[1]*B[3]+A[2]*B[6], A[0]*B[1]+A[1]*B[4]+A[2]*B[7], A[0]*B[2]+A[1]*B[5]+A[2]*B[8],
+    A[3]*B[0]+A[4]*B[3]+A[5]*B[6], A[3]*B[1]+A[4]*B[4]+A[5]*B[7], A[3]*B[2]+A[4]*B[5]+A[5]*B[8],
+    A[6]*B[0]+A[7]*B[3]+A[8]*B[6], A[6]*B[1]+A[7]*B[4]+A[8]*B[7], A[6]*B[2]+A[7]*B[5]+A[8]*B[8],
+  ];
+}
+function m3MulV(M, v) {
+  return [
+    M[0]*v[0] + M[1]*v[1] + M[2]*v[2],
+    M[3]*v[0] + M[4]*v[1] + M[5]*v[2],
+    M[6]*v[0] + M[7]*v[1] + M[8]*v[2],
+  ];
+}
+function m3TMulV(M, v) {
+  return [
+    M[0]*v[0] + M[3]*v[1] + M[6]*v[2],
+    M[1]*v[0] + M[4]*v[1] + M[7]*v[2],
+    M[2]*v[0] + M[5]*v[1] + M[8]*v[2],
+  ];
+}
+function m3Col(M, j) { return [M[j], M[j+3], M[j+6]]; }
+function rot(axis, a) {
+  const [x, y, z] = vNorm(axis);
+  const s = Math.sin(a), c = 1 - Math.cos(a);
+  // I + s*K + c*K*K
+  return [
+    1 + c*(-z*z - y*y),  -s*z + c*(x*y),       s*y + c*(x*z),
+     s*z + c*(x*y),       1 + c*(-z*z - x*x), -s*x + c*(y*z),
+    -s*y + c*(x*z),       s*x + c*(y*z),       1 + c*(-y*y - x*x),
+  ];
+}
+function m3ToTHREE(M, p) {
+  const m4 = new THREE.Matrix4();
+  m4.set(
+    M[0], M[1], M[2], p[0],
+    M[3], M[4], M[5], p[1],
+    M[6], M[7], M[8], p[2],
+    0,    0,    0,    1
+  );
+  return m4;
+}
+function ortNormalize(M) {
+  // Gram-Schmidt ортонормирование (лёгкая замена SVD для выравнивания вертолёта)
+  let c0 = m3Col(M, 0), c1 = m3Col(M, 1);
+  c1 = vNorm(c1);
+  c0 = vNorm(vSub(c0, vScale(c1, vDot(c0, c1))));
+  const c2 = vNorm(vCross(c0, c1));
+  return [c0[0], c1[0], c2[0], c0[1], c1[1], c2[1], c0[2], c1[2], c2[2]];
+}
+
+// ============================================================
+// ПРОЦЕДУРНАЯ ГЕОМЕТРИЯ (pos, normal, color, rough/metal/type)
+// ============================================================
+function vert(o, p, n, col, mat) {
+  o.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2], mat[0], mat[1], mat[2]);
+}
+function tri(o, a, b, c, col, mat) {
+  const n = vNorm(vCross(vSub(b, a), vSub(c, a)));
+  vert(o, a, n, col, mat);
+  vert(o, b, n, col, mat);
+  vert(o, c, n, col, mat);
+}
+function hexa(o, p, col, mat = [0.6, 0.1, 0]) {
+  const faces = [[0,1,2,3],[7,6,5,4],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]];
+  for (const [i,j,k,l] of faces) {
+    tri(o, p[i], p[j], p[k], col, mat);
+    tri(o, p[i], p[k], p[l], col, mat);
+  }
+}
+function box(o, c, s, col, mat = [0.6, 0.1, 0], ang = 0) {
+  const ca = Math.cos(ang), sa = Math.sin(ang);
+  const pts = [];
+  for (const y of [-1, 1]) {
+    for (const [x, z] of [[-1,-1],[1,-1],[1,1],[-1,1]]) {
+      pts.push([
+        c[0] + (x*s[0]*ca - z*s[2]*sa) * 0.5,
+        c[1] + y*s[1]*0.5,
+        c[2] + (x*s[0]*sa + z*s[2]*ca) * 0.5,
+      ]);
+    }
+  }
+  hexa(o, pts, col, mat);
+}
+function tube(o, prof, col, mat = [0.3, 0.6, 0], c = [0,0,0], n = 24) {
+  for (let pi = 0; pi < prof.length - 1; pi++) {
+    const [z0, r0, y0] = prof[pi];
+    const [z1, r1, y1] = prof[pi + 1];
+    const dz = z1 - z0 + 1e-6;
+    const put = (i, z, r, y) => {
+      const a = i * Math.PI * 2 / n;
+      const cs = Math.cos(a), sn = Math.sin(a);
+      vert(o, [c[0]+r*cs, c[1]+y+r*sn, c[2]+z], vNorm([cs, sn, (r0-r1)/dz]), col, mat);
+    };
+    for (let i = 0; i < n; i++) {
+      put(i, z0, r0, y0);   put(i+1, z0, r0, y0); put(i+1, z1, r1, y1);
+      put(i, z0, r0, y0);   put(i+1, z1, r1, y1); put(i, z1, r1, y1);
+    }
+  }
+}
+function wing(o, x0, x1, y0, y1, z0, c0, z1, c1, col, t = 0.3) {
+  const p = [[x0,y0,z0],[x1,y1,z1],[x1,y1,z1+c1],[x0,y0,z0+c0]];
+  hexa(o, p.concat(p.map(([x,y,z]) => [x, y+t, z])), col, [0.35, 0.7, 0]);
+}
+function fin(o, x, y0, y1, z0, c0, z1, c1, col) {
+  const p = [[x-0.12,y0,z0],[x-0.05,y1,z1],[x-0.05,y1,z1+c1],[x-0.12,y0,z0+c0]];
+  hexa(o, p.concat(p.map(([a,b,c]) => [2*x-a, b, c])), col, [0.4, 0.5, 0]);
+}
+
+function makeBufferGeometry(arr, center = false) {
+  const nVerts = arr.length / 12;
+  const pos = new Float32Array(nVerts * 3);
+  const nrm = new Float32Array(nVerts * 3);
+  const col = new Float32Array(nVerts * 3);
+  const mat = new Float32Array(nVerts * 3);
+  let cx = 0, cy = 0, cz = 0;
+  if (center && nVerts > 0) {
+    for (let i = 0; i < nVerts; i++) {
+      cx += arr[i*12]; cy += arr[i*12+1]; cz += arr[i*12+2];
+    }
+    cx /= nVerts; cy /= nVerts; cz /= nVerts;
+  }
+  for (let i = 0; i < nVerts; i++) {
+    const j = i * 12, k = i * 3;
+    pos[k] = arr[j] - cx;     pos[k+1] = arr[j+1] - cy; pos[k+2] = arr[j+2] - cz;
+    nrm[k] = arr[j+3];        nrm[k+1] = arr[j+4];      nrm[k+2] = arr[j+5];
+    col[k] = arr[j+6];        col[k+1] = arr[j+7];      col[k+2] = arr[j+8];
+    mat[k] = arr[j+9];        mat[k+1] = arr[j+10];     mat[k+2] = arr[j+11];
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('aMat', new THREE.BufferAttribute(mat, 3));
+  return { geo, center: [cx, cy, cz] };
+}
+
+// ============================================================
+// МОДЕЛИ ТЕХНИКИ (нос смотрит в -Z)
+// ============================================================
+const WHITE = [0.72, 0.74, 0.77];
+const DARK  = [0.025, 0.025, 0.03];
+const GREY  = [0.2, 0.23, 0.26];
+const GLASS = [0.02, 0.03, 0.05];
+const RED   = [9, 0.2, 0.2];
+const GREEN = [0.2, 9, 0.5];
+
+function airliner(L, R, span, sw, ne) {
+  const front=[], rear=[], lw=[], rw=[], tail=[], prop=[];
+  tube(front, [[-L*0.5,0.05,-R*0.2], [-L*0.47,R*0.55,-R*0.1], [-L*0.4,R*0.9,0], [-L*0.32,R,0], [0,R,0]], WHITE);
+  tube(rear, [[0,R,0], [L*0.25,R,0], [L*0.4,R*0.62,R*0.3], [L*0.5,0.1,R*0.55]], WHITE);
+  box(front, [0,R*0.55,-L*0.43], [R*1.25,R*0.3,R*0.6], GLASS, [0.05,0.9,0]);
+  const dz = Math.max(1.0, L*0.025);
+  for (let z = -L*0.34; z < L*0.25; z += dz) {
+    for (const s of [-1, 1]) box(z < 0 ? front : rear, [s*R*0.98, R*0.2, z], [0.1, 0.35, 0.3], GLASS, [0.05, 0.9, 0]);
+  }
+  const wy = ne ? -R*0.5 : R*0.85;
+  const ty = wy + (ne ? R*0.3 : 0);
+  const tip = -L*0.08 + span/2 * sw;
+  for (const [s, w] of [[-1, lw], [1, rw]]) {
+    wing(w, s*R*0.7, s*span/2, wy, ty, -L*0.1, L*0.19, tip, L*0.06, WHITE, R*0.12);
+    box(w, [s*span/2, ty+0.2, tip+0.4], [0.3, 0.3, 0.6], s < 0 ? RED : GREEN, [1, 0, 4]);
+    for (let k = 0; k < ne; k++) {
+      const x = s*(R + span*0.13*(k+1) + 0.3);
+      const c = [x, wy - R*0.45, -L*0.09 + (Math.abs(x) - R)*sw];
+      tube(w, [[-R,R*0.45,0], [-R*0.8,R*0.55,0], [R*0.8,R*0.45,0], [R*1.2,R*0.3,0]], GREY, [0.3,0.6,0], c);
+      tube(w, [[-R-0.02,R*0.42,0], [-R-0.03,0.05,0]], DARK, [0.2,0.8,0], c);
+    }
+    wing(tail, s*R*0.3, s*span*0.19, R*0.2, R*0.35, L*0.36, L*0.11, L*0.36 + span*0.19*Math.max(sw, 0.1), L*0.045, WHITE, R*0.08);
+  }
+  fin(tail, 0, R*0.7, R*3.6, L*0.28, L*0.18, L*0.45, L*0.06, [0.02, 0.07, 0.3]);
+  const gearMesh = [];
+  const gh = R*1.7;
+  for (const [x, z] of [[-R*1.2, 1.0], [R*1.2, 1.0], [0, -L*0.3]]) {
+    box(gearMesh, [x, -gh*0.65, z], [R*0.12, gh*0.7, R*0.12], GREY);
+    box(gearMesh, [x, -gh+R*0.25, z], [R*0.45, R*0.5, R*0.5], DARK, [0.9, 0, 0]);
+  }
+  if (!ne) {
+    box(prop, [0,0,0], [2, 0.16, 0.08], DARK);
+    box(prop, [0,0,0], [0.16, 2, 0.08], DARK);
+  }
+  const gear = [[-R*1.2, -gh, 1], [R*1.2, -gh, 1], [0, -gh, -L*0.3]];
+  const hull = [[0,0,-L/2], [0,R*0.5,L/2], [-span/2,ty,tip], [span/2,ty,tip], [0,-R,0]];
+  return {
+    parts: [front, rear, lw, rw, tail],
+    gearMesh,
+    spin: prop.length ? { data: prop, offset: [0, -R*0.2, -L*0.51], axis: [0, 0, 1] } : null,
+    gear, hull
+  };
+}
+
+function jet(twin) {
+  const c = twin ? [0.13, 0.18, 0.23] : [0.24, 0.26, 0.29];
+  const span = twin ? 7 : 5;
+  const front=[], rear=[], lw=[], rw=[], tail=[];
+  tube(front, [[-9,0.05,0], [-7,0.55,0], [-4,1.05,0.05], [0,1.25,0]], c);
+  tube(front, [[-6,0.1,0], [-5,0.55,0], [-3.5,0.65,0], [-1.5,0.1,0]], GLASS, [0.04,0.9,0], [0,0.8,0]);
+  tube(rear, [[0,1.25,0], [5.5,1.2,0], [7.2,0.85,0]], c);
+  tube(rear, [[7.2,0.75,0], [7.25,0.02,0]], [14,5,1.2], [1,0,4]);
+  for (const [s, w] of [[-1, lw], [1, rw]]) {
+    wing(w, s, s*span, 0, 0, -2.5, 7, 3.5, 1.5, c, 0.18);
+    box(w, [s*span, 0.2, 4], [0.25, 0.25, 0.5], s < 0 ? RED : GREEN, [1, 0, 4]);
+    wing(tail, s*0.9, s*3.8, 0, 0, 4.5, 2.6, 6.8, 1.0, c, 0.12);
+    if (twin) fin(tail, s*1.4, 0.6, 3.2, 3.5, 2.8, 6.0, 1.1, c);
+  }
+  if (!twin) fin(tail, 0, 1.0, 4.0, 2.8, 3.8, 6.2, 1.3, c);
+  const gearMesh = [];
+  for (const [x, z] of [[-1.5, 1.5], [1.5, 1.5], [0, -5]]) {
+    box(gearMesh, [x, -1.5, z], [0.15, 1.4, 0.15], GREY);
+    box(gearMesh, [x, -2.1, z], [0.35, 0.6, 0.6], DARK);
+  }
+  return {
+    parts: [front, rear, lw, rw, tail],
+    gearMesh,
+    spin: null,
+    gear: [[-1.5,-2.4,1.5], [1.5,-2.4,1.5], [0,-2.4,-5]],
+    hull: [[0,0,-9], [0,0,7.5], [-span,0,3], [span,0,3], [0,-1.2,0]]
+  };
+}
+
+function heli(coax) {
+  const c = coax ? [0.07, 0.08, 0.085] : [0.05, 0.09, 0.04];
+  const cab=[], boom=[], tail=[], skids=[], rotor=[];
+  tube(cab, [[-6,0.1,-0.4], [-5,1.2,-0.2], [-3,1.75,0], [2,1.75,0], [4,0.7,0.5]], c, [0.45,0.3,0]);
+  box(cab, [0,0.85,-4.5], [2.1,0.7,1.5], GLASS, [0.05,0.9,0]);
+  box(cab, [0,1.9,-0.5], [1.6,0.8,3.5], c);
+  tube(boom, [[4,0.7,0.5], [11,0.22,0.8]], c, [0.45,0.3,0]);
+  fin(tail, 0, 0.8, 3.6, 9.5, 1.8, 11, 0.8, c);
+  box(tail, [0,1,9.8], [4,0.12,0.9], c);
+  for (const s of [-1, 1]) {
+    box(skids, [s*1.6,-2.3,-1], [0.2,0.2,6], DARK);
+    for (const z of [-2.5, 0.8]) box(skids, [s*1.45,-1.7,z], [0.12,1.2,0.12], GREY);
+  }
+  const n = coax ? 3 : 5;
+  for (const y of (coax ? [0, 1.4] : [0])) {
+    for (let k = 0; k < n; k++) {
+      const a = k * Math.PI * 2 / n + y;
+      box(rotor, [Math.cos(a)*4.5, y, Math.sin(a)*4.5], [9, 0.07, 0.5], DARK, [0.6,0.1,0], a);
+    }
+    box(rotor, [0, y-0.4, 0], [0.4, 0.9, 0.4], GREY);
+  }
+  const gear = [];
+  for (const x of [-1.6, 1.6]) for (const z of [-3.5, 1.5]) gear.push([x, -2.4, z]);
+  const hull = [[0,-0.2,-6], [0,0.8,11.3], [-8.8,2.6,0], [8.8,2.6,0], [0,2.6,-8.8], [0,-1.75,0]];
+  return {
+    parts: [cab, boom, tail, skids],
+    spin: { data: rotor, offset: [0, 2.6, 0], axis: [0, 1, 0] },
+    gear, hull
+  };
+}
+
+const AIRCRAFT = [
+  { name: 'Boeing 737-800', kind: 'air',  build: () => airliner(39.5, 1.9, 35.8, 0.45, 1), vs: 60, vmax: 240, thrust: 5,  rates: [0.45, 0.9,  0.3] },
+  { name: 'Boeing 747-400', kind: 'air',  build: () => airliner(70,   3.25, 64,  0.6,  2), vs: 70, vmax: 260, thrust: 5,  rates: [0.3,  0.55, 0.2] },
+  { name: 'Cessna 172',     kind: 'air',  build: () => airliner(8.3,  0.65, 11,  0.02, 0), vs: 26, vmax: 75,  thrust: 4,  rates: [0.9,  1.6,  0.6] },
+  { name: 'F-16',           kind: 'air',  build: () => jet(false),                         vs: 65, vmax: 420, thrust: 14, rates: [1.3,  3.2,  0.6] },
+  { name: 'Су-57',          kind: 'air',  build: () => jet(true),                          vs: 60, vmax: 450, thrust: 16, rates: [1.7,  3.6,  0.8] },
+  { name: 'Ми-8',           kind: 'heli', build: () => heli(false),                        vs: 30, vmax: 70,  thrust: 0,  rates: [0.7,  1.0,  0.9] },
+  { name: 'Ка-52',          kind: 'heli', build: () => heli(true),                         vs: 30, vmax: 85,  thrust: 0,  rates: [1.1,  1.7,  1.4] },
+];
+
+// ============================================================
+// КАРТА И ФИЗИКА ТВЁРДЫХ БЛОКОВ (ОГРОМНЫЙ ГОРОД, ГУДЗОН, ДЕРЕВНИ)
+// ============================================================
+const LAKES = [[1550, -1100, 140], [-1450, 1300, 120]];
+const HILLS = [
+  [2100, 200, 560, 280], [2300, -1400, 520, 250], [2000, 1600, 540, 260],
+  [-2400, -500, 680, 340], [-2200, 1800, 620, 290], [0, -2900, 750, 380],
+  [3600, -600, 880, 440], [-3800, -1400, 920, 470], [3100, 2600, 800, 390],
+  [-3200, 2800, 820, 410],
+];
+const WALL = [-450, -600, 35, 4, 18];
+
+// Река Гудзон прямо посередине города (идёт вдоль оси Z)
+const HUDSON_HALF_W = 92;
+const HUDSON_LEN = 4600;
+function hudsonCenter(z) {
+  return Math.sin(z * 0.0012) * 85 + Math.cos(z * 0.0029) * 30;
+}
+
+function terrain(x, z) {
+  let m = 0;
+  for (const [a, b, r, h] of HILLS) {
+    const v = h * (1 - Math.hypot(x - a, z - b) / r);
+    if (v > m) m = v;
+  }
+  return m;
+}
+function inHudson(x, z, pad = 0) {
+  if (Math.abs(z) > HUDSON_LEN + pad) return false;
+  return Math.abs(x - hudsonCenter(z)) < HUDSON_HALF_W + pad;
+}
+function water(x, z) {
+  if (inHudson(x, z)) return true;
+  for (const [a, b, r] of LAKES) {
+    if (Math.hypot(x - a, z - b) < r) return true;
+  }
+  return false;
+}
+
+function insideSolid(p, B) {
+  // B: [bx, bz, hw, hd, y0, y1, ca, sa, rad]
+  const dx = p[0] - B[0], dz = p[2] - B[1];
+  if (Math.abs(dx) > B[8] || Math.abs(dz) > B[8]) return false;
+  const y = p[1];
+  return (y > B[4] && y < B[5] &&
+    Math.abs(dx*B[6] + dz*B[7]) < B[2] &&
+    Math.abs(dz*B[6] - dx*B[7]) < B[3]);
+}
+
+function buildWorld() {
+  const o = [];
+  const solid = [];
+  const block = (c, size, col, mat = [0.6, 0.1, 0], ang = 0) => {
+    box(o, c, size, col, mat, ang);
+    const hw = size[0]/2, hd = size[2]/2;
+    const rad = Math.hypot(hw, hd) + 0.5;
+    solid.push([c[0], c[2], hw, hd, c[1]-size[1]/2, c[1]+size[1]/2, Math.cos(ang), Math.sin(ang), rad]);
+  };
+
+  // Простой домик с двускатной крышей для деревень
+  const cottage = (x, z, w, d, h, wallCol, roofCol, ang = 0) => {
+    block([x, h/2, z], [w, h, d], wallCol, [0.85, 0.05, 3], ang);
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const rotP = (lx, ly, lz) => [x + lx*ca - lz*sa, ly, z + lx*sa + lz*ca];
+    const rh = h * 0.6 + 1.5;
+    const e = 0.7;
+    const p0 = rotP(-w/2-e, h, -d/2-e);
+    const p1 = rotP( w/2+e, h, -d/2-e);
+    const p2 = rotP( w/2+e, h,  d/2+e);
+    const p3 = rotP(-w/2-e, h,  d/2+e);
+    const r0 = rotP(0, h+rh, -d/2-e);
+    const r1 = rotP(0, h+rh,  d/2+e);
+    tri(o, p0, p3, r1, roofCol, [0.9, 0.05, 0]);
+    tri(o, p0, r1, r0, roofCol, [0.9, 0.05, 0]);
+    tri(o, p1, r0, r1, roofCol, [0.9, 0.05, 0]);
+    tri(o, p1, r1, p2, roofCol, [0.9, 0.05, 0]);
+    tri(o, p0, r0, p1, wallCol, [0.85, 0.05, 0]);
+    tri(o, p3, p2, r1, wallCol, [0.85, 0.05, 0]);
+  };
+
+  // Дерево (ствол + 2 яруса кроны)
+  const tree = (x, z, sc = 1) => {
+    box(o, [x, 2.2*sc, z], [0.8*sc, 4.4*sc, 0.8*sc], [0.22, 0.14, 0.07], [0.95, 0, 0]);
+    box(o, [x, 5.2*sc, z], [4.2*sc, 3.2*sc, 4.2*sc], [0.05, 0.15, 0.04], [0.9, 0, 0], 0.3);
+    box(o, [x, 7.6*sc, z], [2.6*sc, 2.6*sc, 2.6*sc], [0.07, 0.2, 0.05], [0.9, 0, 0], 0.8);
+  };
+
+  // Огромная земля: 24 x 24 км
+  const s = 12000;
+  tri(o, [-s,0,-s], [s,0,-s], [s,0,s], [0.1,0.1,0.1], [0.9,0,1]);
+  tri(o, [-s,0,-s], [s,0,s], [-s,0,s], [0.1,0.1,0.1], [0.9,0,1]);
+
+  // Река Гудзон с каменными набережными
+  const riverSegs = 90;
+  for (let i = 0; i < riverSegs; i++) {
+    const z0 = -HUDSON_LEN + (2 * HUDSON_LEN) * (i / riverSegs);
+    const z1 = -HUDSON_LEN + (2 * HUDSON_LEN) * ((i + 1) / riverSegs);
+    const c0 = hudsonCenter(z0), c1 = hudsonCenter(z1);
+    const l0 = [c0 - HUDSON_HALF_W, 0.15, z0];
+    const r0 = [c0 + HUDSON_HALF_W, 0.15, z0];
+    const l1 = [c1 - HUDSON_HALF_W, 0.15, z1];
+    const r1 = [c1 + HUDSON_HALF_W, 0.15, z1];
+    tri(o, l0, r0, r1, [0,0,0], [0,0,2]);
+    tri(o, l0, r1, l1, [0,0,0], [0,0,2]);
+    // Набережные вдоль берегов
+    const dz = z1 - z0;
+    const dx = c1 - c0;
+    const ang = Math.atan2(dx, dz);
+    const len = Math.hypot(dx, dz) + 1.5;
+    box(o, [(c0+c1)/2 - HUDSON_HALF_W - 2.5, 0.7, (z0+z1)/2], [5, 1.4, len], [0.28, 0.27, 0.25], [0.85, 0, 0], ang);
+    box(o, [(c0+c1)/2 + HUDSON_HALF_W + 2.5, 0.7, (z0+z1)/2], [5, 1.4, len], [0.28, 0.27, 0.25], [0.85, 0, 0], ang);
+  }
+
+  // 3 моста через Гудзон (соединяют западную и восточную части города)
+  for (const bz of [-880, 0, 920]) {
+    const cx = hudsonCenter(bz);
+    const bw = HUDSON_HALF_W * 2 + 52;
+    block([cx, 16, bz], [bw, 3, 22], [0.22, 0.24, 0.27], [0.7, 0.3, 0]);
+    for (const side of [-1, 1]) {
+      const px = cx + side * (HUDSON_HALF_W - 14);
+      block([px, 46, bz - 10], [5, 92, 5], [0.55, 0.15, 0.1], [0.5, 0.4, 0]);
+      block([px, 46, bz + 10], [5, 92, 5], [0.55, 0.15, 0.1], [0.5, 0.4, 0]);
+      box(o, [px, 76, bz], [4, 4, 24], [0.55, 0.15, 0.1], [0.5, 0.4, 0]);
+      box(o, [px, 94, bz - 10], [2.2, 2.2, 2.2], [14, 0.4, 0.2], [1, 0, 4]);
+      box(o, [px, 94, bz + 10], [2.2, 2.2, 2.2], [14, 0.4, 0.2], [1, 0, 4]);
+    }
+    // Тросы
+    for (const sz of [-10, 10]) {
+      box(o, [cx, 54, bz + sz], [HUDSON_HALF_W * 2 - 28, 1.2, 1.2], [0.35, 0.36, 0.38], [0.4, 0.7, 0]);
+    }
+  }
+
+  // Озёра в пригороде
+  for (const [x, z, r] of LAKES) {
+    const p = (k, rr = r) => [x + rr*Math.cos(k*Math.PI*2/64), 0.15, z + rr*Math.sin(k*Math.PI*2/64)];
+    for (let i = 0; i < 64; i++) {
+      tri(o, [x, 0.15, z], p(i), p(i+1), [0,0,0], [0,0,2]);
+      box(o, p(i, r+1.5), [3, 0.9, r*Math.PI*2/64 + 0.8], [0.25,0.23,0.2], [0.6,0.1,0], i*Math.PI*2/64);
+    }
+  }
+
+  // Горы и дальний хребет
+  for (const [x, z, r, h] of HILLS) {
+    const p = (i, j) => [x + r*j/7*Math.cos(i*Math.PI*2/28), h*(1-j/7), z + r*j/7*Math.sin(i*Math.PI*2/28)];
+    for (let j = 0; j < 7; j++) {
+      const col = (j < 2 && h > 190) ? [0.68,0.71,0.75] : (j % 2 ? [0.06,0.1,0.05] : [0.11,0.1,0.08]);
+      for (let i = 0; i < 28; i++) {
+        tri(o, p(i,j), p(i,j+1), p(i+1,j+1), col, [0.95,0,0]);
+        tri(o, p(i,j), p(i+1,j+1), p(i+1,j), col, [0.95,0,0]);
+      }
+    }
+  }
+
+  // Краш-стена (F2)
+  block([WALL[0], 9, WALL[1]], [70, 18, 8], [0.4, 0.39, 0.36], [0.85, 0, 0]);
+  for (let i = -32; i <= 32; i += 8) {
+    box(o, [WALL[0]+i, 9, WALL[1]+4.1], [3, 18, 0.2], [0.7, 0.4, 0.02]);
+  }
+
+  // Знаковые небоскрёбы по ОБЕ стороны Гудзона
+  const towers = [
+    [-230, -180], [280, -120], [-290, 260], [320, 340],
+    [-680, -280], [640, -640], [560, 720], [-740, 560],
+  ];
+
+  // ОГРОМНЫЙ ГОРОД (~1000 зданий по обеим сторонам Гудзона!)
+  const bCols = [
+    [0.35,0.3,0.23], [0.24,0.25,0.27], [0.3,0.13,0.09],
+    [0.09,0.15,0.2], [0.45,0.43,0.38], [0.14,0.18,0.22], [0.38,0.33,0.26]
+  ];
+  for (let gx = -1120; gx <= 1120; gx += 75) {
+    for (let gz = -1400; gz <= 1400; gz += 75) {
+      // Коридор реки Гудзон и набережных
+      if (inHudson(gx, gz, 38)) continue;
+      // Коридор взлётно-посадочной полосы (x=-450) и краш-стены (z=-600)
+      if (Math.abs(gx + 450) < 70 && gz > -760 && gz < 520) continue;
+      // Подъезды к мостам
+      if (Math.abs(gz - 0) < 32 || Math.abs(gz + 880) < 32 || Math.abs(gz - 920) < 32) {
+        if (Math.abs(gx - hudsonCenter(gz)) < 260) continue;
+      }
+      // Место под знаковые башни
+      if (towers.some(([a,b]) => Math.abs(gx-a) < 55 && Math.abs(gz-b) < 55)) continue;
+      if (LAKES.some(([a,b,r]) => Math.hypot(gx-a, gz-b) < r + 40)) continue;
+      if (terrain(gx, gz) > 10) continue;
+
+      const distCore = Math.hypot((gx - hudsonCenter(gz)) * 1.15, gz * 0.72);
+      const isCenter = distCore < 520;
+      const isMid = distCore < 920;
+      let h;
+      if (isCenter) {
+        h = rnd() < 0.28 ? rndRange(95, 195) : rndRange(35, 90);
+      } else if (isMid) {
+        h = rnd() < 0.16 ? rndRange(60, 125) : rndRange(18, 48);
+      } else {
+        if (rnd() < 0.22) continue; // более редкая застройка к окраинам
+        h = rnd() < 0.08 ? rndRange(40, 75) : rndRange(10, 28);
+      }
+      const w = rndRange(26, 46), d = rndRange(26, 46);
+      const col = rndChoice(bCols);
+      const glass = (isCenter && rnd() < 0.45);
+      block([gx + rndRange(-8,8), h/2, gz + rndRange(-8,8)], [w, h, d],
+            glass ? [0.07,0.14,0.22] : col,
+            glass ? [0.12,0.82,3] : [0.7,0.12,3]);
+      // Крыша / надстройка
+      if (h > 30) {
+        box(o, [gx, h+1.2, gz], [w*0.5, 2.4, d*0.45], GREY);
+      }
+    }
+  }
+
+  // 1) Скрученный небоскрёб (западный берег Гудзона)
+  let [tx, tz] = towers[0];
+  for (let i = 0; i < 48; i++) {
+    block([tx, i*5+2.5, tz], [28-i*0.18, 5, 28-i*0.18], [0.06,0.14,0.2], [0.1,0.85,3], i*0.045);
+  }
+  block([tx, 255, tz], [1.0, 30, 1.0], GREY);
+  box(o, [tx, 271, tz], [1.8, 1.8, 1.8], [14, 0.5, 0.3], [1, 0, 4]);
+
+  // 2) Телебашня (восточный берег Гудзона)
+  [tx, tz] = towers[1];
+  for (let i = 0; i < 24; i++) {
+    for (const a of [0, 0.785]) block([tx, i*7+3.5, tz], [16-i*0.42, 7, 16-i*0.42], [0.5,0.5,0.47], [0.8,0,0], a);
+  }
+  for (let a = 0; a < 4; a++) block([tx, 174, tz], [26, 10, 26], [0.1,0.16,0.22], [0.1,0.8,3], a*Math.PI/8);
+  block([tx, 228, tz], [1.8, 104, 1.8], [0.55,0.08,0.05]);
+  box(o, [tx, 281, tz], [2.4, 2.4, 2.4], [14, 0.5, 0.3], [1, 0, 4]);
+
+  // 3) Круглая стеклянная башня
+  [tx, tz] = towers[2];
+  for (let i = 0; i < 9; i++) {
+    for (const a of [0, 0.785]) block([tx, i*24+12, tz], [26-i, 24, 26-i], [0.07,0.17,0.15], [0.1,0.85,3], a);
+  }
+
+  // 4) Ступенчатые башни-близнецы / высотки
+  [tx, tz] = towers[3];
+  let ty = 0;
+  for (const [side, hh] of [[38,65],[28,55],[20,48],[10,32]]) {
+    block([tx, ty+hh/2, tz], [side, hh, side], [0.4,0.32,0.2], [0.6,0.2,3]);
+    ty += hh;
+  }
+  for (const [hx, hz, hh] of [[towers[4][0], towers[4][1], 195], [towers[5][0], towers[5][1], 175], [towers[6][0], towers[6][1], 165], [towers[7][0], towers[7][1], 185]]) {
+    block([hx, hh/2, hz], [34, hh, 34], [0.08,0.15,0.22], [0.12,0.85,3]);
+    block([hx, hh+18, hz], [1.4, 36, 1.4], GREY);
+    box(o, [hx, hh+37, hz], [1.8, 1.8, 1.8], [14, 0.4, 0.25], [1, 0, 4]);
+  }
+
+  // Уличные фонари вдоль главных проспектов (умеренная плотность)
+  for (let gx = -900; gx <= 900; gx += 180) {
+    for (let gz = -1100; gz <= 1100; gz += 180) {
+      if (!water(gx+12, gz+12) && terrain(gx+12, gz+12) < 5) {
+        box(o, [gx+12, 4.5, gz+12], [0.35, 9, 0.35], DARK);
+        box(o, [gx+12, 9.2, gz+12], [1.3, 0.45, 1.3], [8, 5, 2], [1, 0, 5]);
+      }
+    }
+  }
+
+  // ============================================================
+  // ДЕРЕВНИ В ПРИГОРОДЕ (8 деревень вокруг мегаполиса)
+  // ============================================================
+  const villages = [
+    [-1650, -350], [1600, 350], [-1550, -1450], [1500, 1450],
+    [-250, 2150], [450, -2100], [-1850, 950], [1900, -1950],
+  ];
+  const wallPalette = [[0.58,0.52,0.42], [0.48,0.34,0.22], [0.64,0.6,0.5], [0.44,0.28,0.18], [0.55,0.48,0.36]];
+  const roofPalette = [[0.38,0.11,0.07], [0.12,0.22,0.14], [0.24,0.16,0.1], [0.32,0.18,0.08]];
+  for (const [vx, vz] of villages) {
+    if (terrain(vx, vz) > 15 || water(vx, vz)) continue;
+    // Сельская площадь (грунтовый пятачок)
+    box(o, [vx, 0.08, vz], [95, 0.16, 95], [0.22, 0.19, 0.13], [0.95, 0, 0]);
+    // Маленькая церковь / водонапорная башня в центре деревни
+    block([vx, 7, vz], [11, 14, 15], [0.62, 0.6, 0.56], [0.85, 0, 3]);
+    block([vx, 19, vz], [4.5, 10, 4.5], [0.62, 0.6, 0.56], [0.85, 0, 0]);
+    box(o, [vx, 25.5, vz], [1.4, 3.5, 1.4], [0.35, 0.12, 0.08]);
+
+    // 14–18 уютных домиков вокруг площади
+    const count = 16;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + rndRange(-0.18, 0.18);
+      const dist = rndRange(48, 175);
+      const hx = vx + Math.cos(ang) * dist;
+      const hz = vz + Math.sin(ang) * dist;
+      if (water(hx, hz) || terrain(hx, hz) > 12) continue;
+      cottage(hx, hz, rndRange(9, 15), rndRange(8, 13), rndRange(4.5, 7.5),
+              rndChoice(wallPalette), rndChoice(roofPalette), rndRange(0, Math.PI));
+    }
+    // Рощица деревьев вокруг деревни
+    for (let i = 0; i < 24; i++) {
+      const ang = rndRange(0, Math.PI * 2);
+      const dist = rndRange(55, 230);
+      const fx = vx + Math.cos(ang) * dist;
+      const fz = vz + Math.sin(ang) * dist;
+      if (!water(fx, fz) && terrain(fx, fz) < 25) {
+        tree(fx, fz, rndRange(0.9, 1.65));
+      }
+    }
+  }
+
+  return { data: o, solid };
+}
+
+// ============================================================
+// ШЕЙДЕРЫ (GLSL ES 1.00 — полная совместимость WebGL1 & WebGL2)
+// ============================================================
+const COMMON = `
+precision highp float;
+uniform vec3 cam, sun, suncol;
+uniform float time, rain, night;
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p){
+  vec2 i = floor(p), u = fract(p);
+  u = u * u * (3.0 - 2.0 * u);
+  return mix(
+    mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x),
+    mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+vec3 skyCol(vec3 d){
+  vec3 c = mix(vec3(0.72, 0.55, 0.44), vec3(0.07, 0.2, 0.52), pow(clamp(d.y, 0.0, 1.0), 0.4));
+  c = mix(c, vec3(0.006, 0.01, 0.028), night);
+  return mix(c, vec3(0.2, 0.22, 0.25) * (1.0 - night * 0.85), rain * 0.85);
+}
+`;
+
+const SVS = `
+precision highp float;
+attribute vec3 position;
+attribute vec3 normal;
+attribute vec3 aColor;
+attribute vec3 aMat;
+uniform mat4 uVP;
+uniform mat4 uModel;
+varying vec3 vP, vN, vC, vM;
+void main(){
+  vec4 w = uModel * vec4(position, 1.0);
+  vP = w.xyz;
+  vN = mat3(uModel) * normal;
+  vC = aColor;
+  vM = aMat;
+  gl_Position = uVP * w;
+}
+`;
+
+const SFS = COMMON + `
+uniform sampler2D refl;
+uniform vec2 res;
+uniform int mirror;
+uniform vec4 boom;
+uniform float hdrScale;
+varying vec3 vP, vN, vC, vM;
+
+vec3 fog(vec3 col){
+  vec3 d = vP - cam;
+  float L = length(d);
+  vec3 r = d / max(L, 1e-4);
+  float b = 0.012, k = r.y * b;
+  float a = (0.00012 + rain * 0.0012) * exp(-max(cam.y, 0.0) * b) * (abs(k) > 1e-5 ? (1.0 - exp(-L * k)) / k : L);
+  vec3 fc = skyCol(normalize(vec3(r.x, 0.03, r.z))) + suncol * 0.06 * pow(max(dot(r, sun), 0.0), 8.0);
+  return mix(col, fc, 1.0 - exp(-a));
+}
+
+void main(){
+  int t = int(vM.z + 0.5);
+  if (mirror == 1 && vP.y < 0.6) discard;
+  vec3 V = normalize(cam - vP);
+  vec3 n = normalize(vN);
+  if (dot(n, V) < 0.0) n = -n;
+  vec3 alb = vC, em = vec3(0.0);
+  float rough = vM.x, metal = vM.y, wet = 0.0;
+  float g = noise(vP.xz * 0.6) * 0.5 + noise(vP.xz * 0.07) * 0.5;
+  vec2 rip = vec2(noise(vP.xz * 0.3 + time * 0.7), noise(vP.xz * 0.3 - time * 0.6 + 9.0)) - 0.5;
+  rip += rain * (vec2(noise(vP.xz * 2.5 + time * 8.0), noise(vP.xz * 2.5 - time * 9.0)) - 0.5);
+  vec2 suv = clamp(gl_FragCoord.xy / res + rip * 0.035, 0.002, 0.998);
+  float fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
+
+  if (t == 2) {
+    vec3 rcol = texture2D(refl, suv).rgb * hdrScale;
+    vec3 wc = fog(mix(vec3(0.003, 0.025, 0.03), rcol, clamp(fr + 0.3, 0.0, 1.0)));
+    gl_FragColor = vec4(wc / hdrScale, 1.0);
+    return;
+  }
+  if (t == 0) alb *= 0.88 + 0.24 * noise(vP.xy * 2.0 + vP.zz);
+  if (t == 1) {
+    alb = mix(vec3(0.035, 0.085, 0.02), vec3(0.12, 0.12, 0.05), g) * (0.8 + 0.4 * noise(vP.xz * 3.0));
+    rough = 0.95;
+    if (abs(vP.x) < 1180.0 && abs(vP.z) < 1480.0) {
+      vec2 q = abs(mod(vP.xz, 40.0) - 20.0);
+      float e = min(q.x, q.y);
+      alb = vec3(0.2) * (0.8 + 0.4 * g);
+      if (e < 6.0) alb = vec3(0.03) * (0.6 + g);
+      if (e < 0.25) alb = vec3(0.6, 0.45, 0.05);
+      rough = 0.75;
+    }
+    float rx = abs(vP.x + 450.0);
+    if (rx < 30.0 && abs(vP.z) < 430.0) {
+      alb = vec3(0.035) * (0.6 + g);
+      rough = 0.7;
+      if ((rx < 0.7 && mod(vP.z, 40.0) < 22.0) || abs(rx - 27.0) < 0.6 || (abs(abs(vP.z) - 405.0) < 15.0 && mod(rx, 6.0) < 3.0 && rx < 24.0)) {
+        alb = vec3(0.75);
+      }
+    }
+    wet = rain * smoothstep(0.35, 0.7, noise(vP.xz * 0.1));
+    alb *= 1.0 - rain * 0.4;
+    rough = mix(rough, 0.08, wet);
+  }
+  if (t == 3 && abs(n.y) < 0.5) {
+    vec2 uv = vec2(abs(n.x) > abs(n.z) ? vP.z : vP.x, vP.y) / vec2(3.0, 3.6);
+    vec2 q = fract(uv);
+    if (q.x > 0.15 && q.x < 0.86 && q.y > 0.22 && q.y < 0.82) {
+      alb = vec3(0.02, 0.04, 0.07);
+      rough = 0.1;
+      metal = 0.85;
+      em = vec3(2.6, 1.7, 0.7) * night * step(0.6, h21(floor(uv)));
+    } else {
+      alb *= 0.8 + 0.35 * noise(uv * 9.0);
+    }
+  }
+  vec3 Hv = normalize(sun + V);
+  float nl = max(dot(n, sun), 0.0);
+  float nv = max(dot(n, V), 1e-3);
+  float nh = max(dot(n, Hv), 0.0);
+  float a2 = max(pow(rough, 4.0), 2e-4);
+  float d = nh * nh * (a2 - 1.0) + 1.0;
+  float k = pow(rough + 1.0, 2.0) / 8.0;
+  float D = a2 / (3.1416 * d * d);
+  float Gs = (nl / (nl * (1.0 - k) + k)) * (nv / (nv * (1.0 - k) + k));
+  vec3 F0 = mix(vec3(0.04), alb, metal);
+  vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(V, Hv), 0.0), 5.0);
+  vec3 col = (alb * (1.0 - metal) * (1.0 - F) / 3.1416 + D * Gs * F / (4.0 * nl * nv + 1e-3)) * suncol * nl;
+  col += alb * (1.0 - metal * 0.6) * (skyCol(n) * 0.6 + vec3(0.03)) + F0 * skyCol(reflect(-V, n)) * (1.0 - rough);
+  vec3 b = boom.xyz - vP;
+  col += alb * vec3(30.0, 11.0, 2.5) * boom.w * max(dot(n, normalize(b)), 0.15) / (1.0 + dot(b, b) * 0.004);
+  if (wet > 0.0) {
+    vec3 rcol = texture2D(refl, suv).rgb * hdrScale;
+    col = mix(col, rcol, wet * clamp(fr * 2.0 + 0.15, 0.0, 1.0));
+  }
+  if (t == 4) col = vC;
+  if (t == 5) col = vC * (night + 0.04);
+  gl_FragColor = vec4(fog(col + em) / hdrScale, 1.0);
+}
+`;
+
+const FSQ_VS = `
+precision highp float;
+attribute vec2 position;
+varying vec2 vUv;
+void main(){
+  vUv = position * 0.5 + 0.5;
+  gl_Position = vec4(position, 0.0, 1.0);
+}
+`;
+
+const SKY_FS = COMMON + `
+uniform mat4 inv;
+uniform float hdrScale;
+varying vec2 vUv;
+void main(){
+  vec4 p = inv * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+  vec3 d = normalize(p.xyz / p.w - cam);
+  vec3 c = skyCol(d);
+  float s = max(dot(d, sun), 0.0);
+  c += suncol * (smoothstep(0.9992, 0.9996, s) * 5.0 + pow(s, 200.0) * 0.25) * (1.0 - rain);
+  if (d.y > 0.0) {
+    vec2 q = d.xz / (d.y + 0.08) * 1.6 + time * 0.01;
+    float n = 0.0, a = 0.5;
+    for (int i = 0; i < 5; i++) { n += a * noise(q); q *= 2.1; a *= 0.5; }
+    float cl = smoothstep(0.48, 0.8, n + rain * 0.25) * smoothstep(0.0, 0.2, d.y);
+    c = mix(c, mix(vec3(0.85, 0.62, 0.5) * (1.0 - night * 0.93), vec3(0.1, 0.11, 0.13), rain), cl * 0.85);
+  }
+  gl_FragColor = vec4(c / hdrScale, 1.0);
+}
+`;
+
+const PVS = `
+precision highp float;
+attribute vec3 position; // p0
+attribute vec3 v0;
+attribute vec4 d;        // startTime, life, kind, size
+uniform mat4 uVP;
+uniform float time, hpx;
+varying vec4 vCol;
+void main(){
+  float age = time - d.x;
+  float k = age / max(d.y, 1e-4);
+  float t = d.z;
+  if (age < 0.0 || k > 1.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 1.0;
+    vCol = vec4(0.0);
+    return;
+  }
+  float drag = t < 1.5 ? 1.4 : 0.2;
+  vec3 p = position + v0 * (1.0 - exp(-drag * age)) / drag;
+  p.y += t < 0.5 ? 1.5 * age * age : (t < 1.5 ? 3.0 * age : -4.9 * age * age);
+  p.y = max(p.y, 0.3);
+  gl_Position = uVP * vec4(p, 1.0);
+  gl_PointSize = clamp(d.w * (t < 1.5 ? 1.0 + k * 3.0 : 1.0) * hpx * 0.8 / max(gl_Position.w, 1.0), 0.0, 220.0);
+  if (t < 0.5) vCol = vec4(mix(vec3(9.0, 4.5, 1.2), vec3(1.5, 0.15, 0.02), k), (1.0 - k) * 0.8);
+  else if (t < 1.5) vCol = vec4(vec3(0.02 + 0.12 * k), 0.55 * (1.0 - k) * smoothstep(0.0, 0.1, k));
+  else if (t < 2.5) vCol = vec4(10.0, 5.0, 1.2, 1.0 - k);
+  else vCol = vec4(0.6, 0.7, 0.8, 0.5 * (1.0 - k));
+}
+`;
+
+const PFS = `
+precision highp float;
+uniform float hdrScale;
+varying vec4 vCol;
+void main(){
+  float r = length(gl_PointCoord - 0.5) * 2.0;
+  if (r > 1.0) discard;
+  gl_FragColor = vec4(vCol.rgb / hdrScale, vCol.a * (1.0 - r * r));
+}
+`;
+
+const RVS = `
+precision highp float;
+attribute vec4 s;
+uniform mat4 uVP;
+uniform vec3 cam;
+uniform float time;
+void main(){
+  vec3 B = vec3(90.0, 60.0, 90.0);
+  vec3 p = s.xyz * B;
+  p.y -= time * 45.0;
+  p.x += time * 7.0;
+  p = mod(p - cam, B) - B * 0.5 + cam;
+  p += vec3(-0.2, 1.3, 0.0) * s.w;
+  gl_Position = uVP * vec4(p, 1.0);
+}
+`;
+
+const RFS = `
+precision highp float;
+uniform float hdrScale;
+void main(){
+  gl_FragColor = vec4(vec3(0.55, 0.65, 0.8) / hdrScale, 0.3);
+}
+`;
+
+const POST_FS = `
+precision highp float;
+uniform sampler2D a, b;
+uniform int mode;
+uniform vec2 dir, sunuv;
+uniform float rays, hdrScale;
+varying vec2 vUv;
+void main(){
+  if (mode == 0) {
+    vec3 col = texture2D(a, vUv).rgb * hdrScale;
+    vec3 hi = min(max(col - 1.1, 0.0), vec3(8.0));
+    gl_FragColor = vec4(hi / hdrScale, 1.0);
+    return;
+  }
+  if (mode == 1) {
+    float w0 = 0.227, w1 = 0.195, w2 = 0.122, w3 = 0.054, w4 = 0.016;
+    vec3 s = texture2D(a, vUv).rgb * w0;
+    s += (texture2D(a, vUv + dir * 1.0).rgb + texture2D(a, vUv - dir * 1.0).rgb) * w1;
+    s += (texture2D(a, vUv + dir * 2.0).rgb + texture2D(a, vUv - dir * 2.0).rgb) * w2;
+    s += (texture2D(a, vUv + dir * 3.0).rgb + texture2D(a, vUv - dir * 3.0).rgb) * w3;
+    s += (texture2D(a, vUv + dir * 4.0).rgb + texture2D(a, vUv - dir * 4.0).rgb) * w4;
+    gl_FragColor = vec4(s, 1.0);
+    return;
+  }
+  vec3 c = texture2D(a, vUv).rgb * hdrScale + texture2D(b, vUv).rgb * hdrScale * 0.9;
+  vec3 r = vec3(0.0);
+  vec2 q = vUv;
+  vec2 st = (sunuv - vUv) / 36.0;
+  float k = 1.0;
+  for (int i = 0; i < 36; i++) {
+    q += st;
+    r += min(texture2D(b, clamp(q, 0.0, 1.0)).rgb * hdrScale, vec3(4.0)) * k;
+    k *= 0.945;
+  }
+  c += r * rays * 0.042;
+  c *= 0.85;
+  // ACES Filmic
+  c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+  c = pow(c, vec3(1.0 / 2.2));
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  c = mix(vec3(l), c, 1.15);
+  c *= mix(vec3(0.93, 1.0, 1.07), vec3(1.05, 1.0, 0.95), l);
+  c *= 1.0 - 0.3 * pow(length(vUv - 0.5) * 1.4, 3.0);
+  float dither = (fract(sin(dot(vUv, vec2(12.9, 78.2))) * 43758.5) - 0.5) / 255.0;
+  gl_FragColor = vec4(c + dither, 1.0);
+}
+`;
+
+// ============================================================
+// СИНТЕЗАТОР ЗВУКА (Web Audio API, без внешних файлов)
+// ============================================================
+class SoundEngine {
+  constructor() {
+    this.ctx = null;
+    this.muted = false;
+    this.ready = false;
+  }
+  init() {
+    if (this.ready) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : 0.35;
+      this.master.connect(this.ctx.destination);
+
+      // Noise buffer for engine/rain/explosion
+      const len = this.ctx.sampleRate * 2;
+      this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+
+      // Engine drone
+      this.engOsc = this.ctx.createOscillator();
+      this.engOsc.type = 'sawtooth';
+      this.engOsc.frequency.value = 65;
+      this.engFilter = this.ctx.createBiquadFilter();
+      this.engFilter.type = 'lowpass';
+      this.engFilter.frequency.value = 260;
+      this.engGain = this.ctx.createGain();
+      this.engGain.gain.value = 0.0;
+      this.engOsc.connect(this.engFilter);
+      this.engFilter.connect(this.engGain);
+      this.engGain.connect(this.master);
+      this.engOsc.start();
+
+      // Jet / wind noise
+      this.windSrc = this.ctx.createBufferSource();
+      this.windSrc.buffer = this.noiseBuf;
+      this.windSrc.loop = true;
+      this.windFilter = this.ctx.createBiquadFilter();
+      this.windFilter.type = 'bandpass';
+      this.windFilter.frequency.value = 420;
+      this.windGain = this.ctx.createGain();
+      this.windGain.gain.value = 0;
+      this.windSrc.connect(this.windFilter);
+      this.windFilter.connect(this.windGain);
+      this.windGain.connect(this.master);
+      this.windSrc.start();
+
+      // Rain loop
+      this.rainSrc = this.ctx.createBufferSource();
+      this.rainSrc.buffer = this.noiseBuf;
+      this.rainSrc.loop = true;
+      this.rainFilter = this.ctx.createBiquadFilter();
+      this.rainFilter.type = 'highpass';
+      this.rainFilter.frequency.value = 1800;
+      this.rainGain = this.ctx.createGain();
+      this.rainGain.gain.value = 0;
+      this.rainSrc.connect(this.rainFilter);
+      this.rainFilter.connect(this.rainGain);
+      this.rainGain.connect(this.master);
+      this.rainSrc.start();
+
+      this.ready = true;
+    } catch (e) {}
+  }
+  resume() {
+    if (!this.ready) this.init();
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+  }
+  setMuted(m) {
+    this.muted = m;
+    if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.35, this.ctx.currentTime, 0.05);
+  }
+  update(thr, spd, kind, crashed, rain) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    if (crashed) {
+      this.engGain.gain.setTargetAtTime(0, t, 0.08);
+      this.windGain.gain.setTargetAtTime(0, t, 0.08);
+    } else if (kind === 'heli') {
+      this.engOsc.type = 'triangle';
+      this.engOsc.frequency.setTargetAtTime(16 + thr * 14, t, 0.08);
+      this.engFilter.frequency.setTargetAtTime(180 + thr * 160, t, 0.08);
+      this.engGain.gain.setTargetAtTime(0.14 + thr * 0.1, t, 0.08);
+      this.windGain.gain.setTargetAtTime(0.03 + thr * 0.06, t, 0.08);
+    } else {
+      this.engOsc.type = 'sawtooth';
+      this.engOsc.frequency.setTargetAtTime(52 + thr * 95 + Math.min(spd, 300) * 0.15, t, 0.08);
+      this.engFilter.frequency.setTargetAtTime(180 + thr * 750, t, 0.08);
+      this.engGain.gain.setTargetAtTime(0.05 + thr * 0.08, t, 0.08);
+      this.windGain.gain.setTargetAtTime(Math.min(spd / 280, 1) * 0.14 + thr * 0.08, t, 0.08);
+    }
+    this.rainGain.gain.setTargetAtTime(rain * 0.12, t, 0.12);
+  }
+  playCrash(wet, speed) {
+    if (!this.ready || this.muted) return;
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = wet ? 'bandpass' : 'lowpass';
+    flt.frequency.setValueAtTime(wet ? 900 : 480 + Math.min(speed, 200) * 3, t);
+    flt.frequency.exponentialRampToValueAtTime(wet ? 180 : 60, t + (wet ? 0.9 : 1.6));
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(wet ? 0.7 : 0.95, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + (wet ? 1.1 : 1.9));
+    src.connect(flt); flt.connect(g); g.connect(this.master);
+    src.start(t); src.stop(t + 2.0);
+  }
+}
+
+// ============================================================
+// ОСНОВНАЯ ИГРА
+// ============================================================
+// ============================================================
+// ЛОКАЛИЗАЦИЯ (Русский / English, сохраняется в localStorage)
+// ============================================================
+const I18N = {
+  ru: {
+    title: 'Авиа-краш-песочница',
+    chooseOrient: 'Выбери, как удобнее играть на этом экране:',
+    landTitle: 'Горизонтально', landSub: 'Широкий обзор',
+    portTitle: 'Вертикально', portSub: 'Одной или двумя руками',
+    rotTitle: 'Поверните телефон горизонтально',
+    rotDesc: 'Чтобы перейти в альбомный режим, поверните экран или нажмите «Во весь экран».',
+    fullscreen: 'Во весь экран', cont: 'Продолжить',
+    spd: 'Скор.', alt: 'Выс.', thr: 'Тяга', course: 'Курс',
+    menu: 'Меню', gearDown: 'Шасси ↓', gearUp: 'Шасси ↑', skids: 'Лыжи',
+    ctrlSec: 'Управление (левый нижний угол)',
+    ctrlJoy: 'Джойстик', ctrlYoke: 'Штурвал', ctrlBtn: 'Кнопки',
+    joyTop: 'Вниз', joyBot: 'Вверх', yokeHint: 'Штурвал',
+    scnSec: 'Сценарий',
+    scns: ['Старт', 'F1 Полоса', 'F2 Стена', 'F3 Гудзон', 'F4 Гора'],
+    acSec: 'Техника (1–7)',
+    envSec: 'Окружение',
+    rain: 'Дождь (P)', night: 'Ночь (N)', slow: 'Слоу-мо (TAB)',
+    soundOn: 'Звук: Вкл', soundOff: 'Звук: Выкл',
+    screenLand: 'Экран: Гориз.', screenPort: 'Экран: Верт.', screenPick: 'Экран: Выбор',
+    helpBtn: '? Справка', close: 'Закрыть',
+    crashPrefix: 'КРУШЕНИЕ', kmh: 'км/ч', m: 'м',
+    whyWall: 'удар о здание или стену', whyBody: 'удар корпусом',
+    whyWater: 'жёсткий удар о воду', whyGround: 'жёсткий удар о землю',
+    whyGear: 'посадка без шасси', whyCar: 'столкновение с транспортом',
+    whyTanker: 'взрыв бензовоза!',
+    splashOk: 'Приводнение!', landOk: 'Мягкая посадка',
+    helpTitle: 'Управление',
+  },
+  en: {
+    title: 'Flight Crash Sandbox',
+    chooseOrient: 'Choose how you want to play on this screen:',
+    landTitle: 'Landscape', landSub: 'Wide panoramic view',
+    portTitle: 'Portrait', portSub: 'One- or two-hand play',
+    rotTitle: 'Rotate your phone horizontally',
+    rotDesc: 'Rotate your screen or tap Fullscreen to switch to landscape mode.',
+    fullscreen: 'Fullscreen', cont: 'Continue',
+    spd: 'Spd', alt: 'Alt', thr: 'Thr', course: 'Course',
+    menu: 'Menu', gearDown: 'Gear ↓', gearUp: 'Gear ↑', skids: 'Skids',
+    ctrlSec: 'Controls (bottom-left)',
+    ctrlJoy: 'Joystick', ctrlYoke: 'Yoke', ctrlBtn: 'Buttons',
+    joyTop: 'Down', joyBot: 'Up', yokeHint: 'Yoke',
+    scnSec: 'Scenario',
+    scns: ['Start', 'F1 Runway', 'F2 Wall', 'F3 Hudson', 'F4 Peak'],
+    acSec: 'Aircraft (1–7)',
+    envSec: 'Environment',
+    rain: 'Rain (P)', night: 'Night (N)', slow: 'Slow-Mo (TAB)',
+    soundOn: 'Audio: On', soundOff: 'Audio: Off',
+    screenLand: 'Screen: Land', screenPort: 'Screen: Port', screenPick: 'Screen: Mode',
+    helpBtn: '? Help', close: 'Close',
+    crashPrefix: 'CRASH', kmh: 'km/h', m: 'm',
+    whyWall: 'hit building or wall', whyBody: 'fuselage impact',
+    whyWater: 'hard water impact', whyGround: 'hard ground impact',
+    whyGear: 'belly landing (gear up)', whyCar: 'vehicle collision',
+    whyTanker: 'fuel tanker explosion!',
+    splashOk: 'Splashdown!', landOk: 'Soft Landing',
+    helpTitle: 'Controls',
+  }
+};
+
+// ============================================================
+// ЖИВОЙ ТРАФИК (легковые, грузовики, полиция, скорая, бензовозы)
+// ============================================================
+function makeVehicleGeo(type, col) {
+  const o = [];
+  const glass = [0.03, 0.06, 0.1];
+  const tire = [0.02, 0.02, 0.025];
+  const headL = [12, 11, 7];
+  const tailL = [10, 0.4, 0.3];
+
+  if (type === 'sedan') {
+    box(o, [0, 0.75, 0], [2.1, 0.85, 4.6], col, [0.25, 0.65, 0]);
+    box(o, [0, 1.45, 0.2], [1.8, 0.65, 2.3], col, [0.25, 0.65, 0]);
+    box(o, [0, 1.42, 0.2], [1.84, 0.42, 1.9], glass, [0.08, 0.9, 0]);
+    for (const [wx, wz] of [[-1.02, -1.4], [1.02, -1.4], [-1.02, 1.4], [1.02, 1.4]]) {
+      box(o, [wx, 0.35, wz], [0.28, 0.68, 0.68], tire, [0.9, 0, 0]);
+    }
+    box(o, [-0.65, 0.8, -2.32], [0.42, 0.22, 0.1], headL, [1, 0, 4]);
+    box(o, [ 0.65, 0.8, -2.32], [0.42, 0.22, 0.1], headL, [1, 0, 4]);
+    box(o, [-0.65, 0.8,  2.32], [0.42, 0.2,  0.1], tailL, [1, 0, 4]);
+    box(o, [ 0.65, 0.8,  2.32], [0.42, 0.2,  0.1], tailL, [1, 0, 4]);
+  } else if (type === 'police') {
+    box(o, [0, 0.78, 0], [2.15, 0.9, 4.8], [0.06, 0.08, 0.14], [0.25, 0.6, 0]);
+    box(o, [0, 1.5, 0.2], [1.85, 0.68, 2.4], [0.85, 0.87, 0.9], [0.25, 0.6, 0]);
+    box(o, [0, 1.46, 0.2], [1.89, 0.42, 2.0], glass, [0.08, 0.9, 0]);
+    // Мигалки (красная + синяя, светятся с bloom!)
+    box(o, [-0.45, 1.98, 0.0], [0.65, 0.22, 0.32], [16, 0.4, 0.4], [1, 0, 4]);
+    box(o, [ 0.45, 1.98, 0.0], [0.65, 0.22, 0.32], [0.4, 3.0, 18], [1, 0, 4]);
+    for (const [wx, wz] of [[-1.05, -1.45], [1.05, -1.45], [-1.05, 1.45], [1.05, 1.45]]) {
+      box(o, [wx, 0.36, wz], [0.3, 0.7, 0.7], tire, [0.9, 0, 0]);
+    }
+    box(o, [-0.68, 0.82, -2.42], [0.44, 0.24, 0.1], headL, [1, 0, 4]);
+    box(o, [ 0.68, 0.82, -2.42], [0.44, 0.24, 0.1], headL, [1, 0, 4]);
+  } else if (type === 'ambulance') {
+    box(o, [0, 0.95, -2.1], [2.25, 1.35, 2.1], [0.88, 0.9, 0.92], [0.35, 0.4, 0]);
+    box(o, [0, 1.3, -2.5], [2.28, 0.6, 1.1], glass, [0.08, 0.9, 0]);
+    box(o, [0, 1.68, 1.05], [2.5, 2.45, 4.3], [0.9, 0.9, 0.92], [0.4, 0.3, 0]);
+    // Красная полоса и мигалки
+    box(o, [0, 1.45, 1.05], [2.54, 0.28, 4.34], [0.82, 0.08, 0.08], [0.5, 0.1, 0]);
+    box(o, [-0.55, 3.02, -0.7], [0.7, 0.24, 0.34], [16, 0.5, 0.4], [1, 0, 4]);
+    box(o, [ 0.55, 3.02, -0.7], [0.7, 0.24, 0.34], [16, 14, 10], [1, 0, 4]);
+    for (const [wx, wz] of [[-1.12, -2.0], [1.12, -2.0], [-1.12, 2.0], [1.12, 2.0]]) {
+      box(o, [wx, 0.42, wz], [0.34, 0.82, 0.82], tire, [0.9, 0, 0]);
+    }
+    box(o, [-0.75, 0.85, -3.18], [0.45, 0.25, 0.1], headL, [1, 0, 4]);
+    box(o, [ 0.75, 0.85, -3.18], [0.45, 0.25, 0.1], headL, [1, 0, 4]);
+  } else if (type === 'truck') {
+    box(o, [0, 1.25, -3.2], [2.5, 2.0, 2.5], col, [0.4, 0.45, 0]);
+    box(o, [0, 1.55, -3.9], [2.54, 0.75, 0.9], glass, [0.08, 0.9, 0]);
+    box(o, [0, 2.05, 1.6], [2.75, 3.1, 7.2], [0.72, 0.74, 0.77], [0.65, 0.2, 0]);
+    for (const [wx, wz] of [[-1.25, -3.2], [1.25, -3.2], [-1.25, 2.8], [1.25, 2.8], [-1.25, 4.1], [1.25, 4.1]]) {
+      box(o, [wx, 0.5, wz], [0.38, 0.96, 0.96], tire, [0.9, 0, 0]);
+    }
+    box(o, [-0.85, 0.9, -4.48], [0.48, 0.26, 0.12], headL, [1, 0, 4]);
+    box(o, [ 0.85, 0.9, -4.48], [0.48, 0.26, 0.12], headL, [1, 0, 4]);
+    box(o, [-0.95, 0.9,  5.22], [0.45, 0.24, 0.12], tailL, [1, 0, 4]);
+    box(o, [ 0.95, 0.9,  5.22], [0.45, 0.24, 0.12], tailL, [1, 0, 4]);
+  } else if (type === 'tanker') {
+    box(o, [0, 1.25, -3.6], [2.5, 2.0, 2.4], [0.75, 0.16, 0.08], [0.35, 0.5, 0]);
+    box(o, [0, 1.55, -4.3], [2.54, 0.72, 0.85], glass, [0.08, 0.9, 0]);
+    // Цилиндрическая цистерна
+    tube(o, [[-2.0, 0.1, 0], [-1.6, 1.25, 0], [5.0, 1.25, 0], [5.4, 0.1, 0]], [0.76, 0.78, 0.82], [0.22, 0.82, 0], [0, 2.05, 0], 12);
+    box(o, [0, 2.05, 1.6], [2.56, 0.32, 6.2], [0.95, 0.38, 0.05], [0.4, 0.3, 0]); // оранжевая полоса
+    box(o, [0, 0.95, 1.6], [2.2, 0.4, 6.6], DARK, [0.8, 0.2, 0]);
+    for (const [wx, wz] of [[-1.25, -3.6], [1.25, -3.6], [-1.25, 3.2], [1.25, 3.2], [-1.25, 4.4], [1.25, 4.4]]) {
+      box(o, [wx, 0.5, wz], [0.38, 0.96, 0.96], tire, [0.9, 0, 0]);
+    }
+    box(o, [-0.85, 0.9, -4.82], [0.48, 0.26, 0.12], headL, [1, 0, 4]);
+    box(o, [ 0.85, 0.9, -4.82], [0.48, 0.26, 0.12], headL, [1, 0, 4]);
+  }
+  return makeBufferGeometry(o, false).geo;
+}
+
+class FlightCrashGame {
+  constructor() {
+    this.wrap = document.getElementById('canvas-wrap');
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.autoClear = false;
+    this.wrap.appendChild(this.renderer.domElement);
+
+    // Определяем поддержку float/half-float render targets для честного HDR, с надёжным fallback
+    const gl = this.renderer.getContext();
+    const isWebGL2 = this.renderer.capabilities.isWebGL2;
+    const canHalfFloat = isWebGL2 ? !!gl.getExtension('EXT_color_buffer_float') : !!gl.getExtension('OES_texture_half_float');
+    this.rtType = canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    this.hdrScale = canHalfFloat ? 1.0 : 8.0; // мягкое сжатие HDR в 0..1 при UnsignedByteType
+
+    // Основная и вспомогательные сцены
+    this.skyScene = new THREE.Scene();
+    this.mainScene = new THREE.Scene();
+    this.fxScene = new THREE.Scene();
+    this.postScene = new THREE.Scene();
+    this.orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+    // Fullscreen quad geometry
+    const fsqGeo = new THREE.BufferGeometry();
+    fsqGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+      -1,-1, 1,-1, 1,1, -1,-1, 1,1, -1,1
+    ]), 2));
+
+    // Shared uniforms
+    this.sharedUniforms = {
+      cam: { value: new THREE.Vector3() },
+      sun: { value: new THREE.Vector3(-0.45, 0.28, -0.8).normalize() },
+      suncol: { value: new THREE.Vector3(7, 4.8, 3) },
+      time: { value: 0 },
+      rain: { value: 0 },
+      night: { value: 0 },
+      hdrScale: { value: this.hdrScale },
+      uVP: { value: new THREE.Matrix4() },
+    };
+
+    // Sky material
+    this.skyMat = new THREE.RawShaderMaterial({
+      vertexShader: FSQ_VS,
+      fragmentShader: SKY_FS,
+      depthTest: false, depthWrite: false,
+      uniforms: {
+        cam: this.sharedUniforms.cam,
+        sun: this.sharedUniforms.sun,
+        suncol: this.sharedUniforms.suncol,
+        time: this.sharedUniforms.time,
+        rain: this.sharedUniforms.rain,
+        night: this.sharedUniforms.night,
+        hdrScale: this.sharedUniforms.hdrScale,
+        inv: { value: new THREE.Matrix4() },
+      }
+    });
+    const skyQuad = new THREE.Mesh(fsqGeo, this.skyMat);
+    skyQuad.frustumCulled = false;
+    this.skyScene.add(skyQuad);
+
+    // Scene material (один общий шейдер, отдельные матрицы uModel)
+    this.sceneMat = new THREE.RawShaderMaterial({
+      vertexShader: SVS,
+      fragmentShader: SFS,
+      side: THREE.DoubleSide,
+      uniforms: {
+        cam: this.sharedUniforms.cam,
+        sun: this.sharedUniforms.sun,
+        suncol: this.sharedUniforms.suncol,
+        time: this.sharedUniforms.time,
+        rain: this.sharedUniforms.rain,
+        night: this.sharedUniforms.night,
+        hdrScale: this.sharedUniforms.hdrScale,
+        uVP: this.sharedUniforms.uVP,
+        uModel: { value: new THREE.Matrix4() },
+        refl: { value: null },
+        res: { value: new THREE.Vector2(1280, 720) },
+        mirror: { value: 0 },
+        boom: { value: new THREE.Vector4(0, 0, 0, 0) },
+      }
+    });
+
+    // Мир
+    const worldData = buildWorld();
+    this.solid = worldData.solid;
+    const wg = makeBufferGeometry(worldData.data, false).geo;
+    this.worldMesh = new THREE.Mesh(wg, this.sceneMat);
+    this.worldMesh.frustumCulled = false;
+    this.worldMesh.matrixAutoUpdate = false;
+    this.worldMesh.matrix.identity();
+    this.mainScene.add(this.worldMesh);
+
+    // Обломок-кусок
+    const chunkArr = [];
+    box(chunkArr, [0,0,0], [1.3, 0.12, 0.8], [0.4, 0.41, 0.44], [0.4, 0.7, 0]);
+    this.chunkGeo = makeBufferGeometry(chunkArr, false).geo;
+
+    // Контейнер для частей самолёта / обломков
+    this.dynMeshes = [];
+    this.aircraftGroup = new THREE.Group();
+    this.mainScene.add(this.aircraftGroup);
+
+    // GPU-частицы (ring buffer)
+    this.maxP = 45000;
+    this.pHead = 0;
+    this.pPos = new Float32Array(this.maxP * 3);
+    this.pVel = new Float32Array(this.maxP * 3);
+    this.pDat = new Float32Array(this.maxP * 4);
+    for (let i = 0; i < this.maxP; i++) this.pDat[i*4 + 1] = 1e-3;
+
+    this.pGeo = new THREE.BufferGeometry();
+    this.pPosAttr = new THREE.BufferAttribute(this.pPos, 3);
+    this.pVelAttr = new THREE.BufferAttribute(this.pVel, 3);
+    this.pDatAttr = new THREE.BufferAttribute(this.pDat, 4);
+    this.pGeo.setAttribute('position', this.pPosAttr);
+    this.pGeo.setAttribute('v0', this.pVelAttr);
+    this.pGeo.setAttribute('d', this.pDatAttr);
+
+    this.pMat = new THREE.RawShaderMaterial({
+      vertexShader: PVS, fragmentShader: PFS,
+      transparent: true, depthWrite: false, depthTest: true,
+      uniforms: {
+        uVP: this.sharedUniforms.uVP,
+        time: this.sharedUniforms.time,
+        hdrScale: this.sharedUniforms.hdrScale,
+        hpx: { value: 720 },
+      }
+    });
+    this.pPoints = new THREE.Points(this.pGeo, this.pMat);
+    this.pPoints.frustumCulled = false;
+    this.fxScene.add(this.pPoints);
+
+    // Дождь
+    const nRain = 5000;
+    const seeds = new Float32Array(nRain * 2 * 4);
+    for (let i = 0; i < nRain; i++) {
+      const rx = Math.random(), ry = Math.random(), rz = Math.random();
+      const b = i * 8;
+      seeds[b] = rx; seeds[b+1] = ry; seeds[b+2] = rz; seeds[b+3] = 0;
+      seeds[b+4] = rx; seeds[b+5] = ry; seeds[b+6] = rz; seeds[b+7] = 1;
+    }
+    const rGeo = new THREE.BufferGeometry();
+    rGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nRain * 2 * 3), 3));
+    rGeo.setAttribute('s', new THREE.BufferAttribute(seeds, 4));
+    this.rMat = new THREE.RawShaderMaterial({
+      vertexShader: RVS, fragmentShader: RFS,
+      transparent: true, depthWrite: false, depthTest: true,
+      uniforms: {
+        uVP: this.sharedUniforms.uVP,
+        cam: this.sharedUniforms.cam,
+        time: this.sharedUniforms.time,
+        hdrScale: this.sharedUniforms.hdrScale,
+      }
+    });
+    this.rainLines = new THREE.LineSegments(rGeo, this.rMat);
+    this.rainLines.frustumCulled = false;
+    this.rainLines.visible = false;
+    this.fxScene.add(this.rainLines);
+
+    // Пост-обработка
+    this.postMat = new THREE.RawShaderMaterial({
+      vertexShader: FSQ_VS, fragmentShader: POST_FS,
+      depthTest: false, depthWrite: false,
+      uniforms: {
+        a: { value: null },
+        b: { value: null },
+        mode: { value: 0 },
+        dir: { value: new THREE.Vector2(1, 0) },
+        sunuv: { value: new THREE.Vector2(0.5, 0.5) },
+        rays: { value: 0 },
+        hdrScale: this.sharedUniforms.hdrScale,
+      }
+    });
+    const postQuad = new THREE.Mesh(fsqGeo, this.postMat);
+    postQuad.frustumCulled = false;
+    this.postScene.add(postQuad);
+
+    // Render targets
+    this.hdrRT = null; this.reflRT = null; this.pingRT = [null, null];
+    this.W = 1280; this.H = 720;
+    this.resize();
+
+    // Игровое состояние
+    this.sel = 0; this.scn = 0; this.camMode = 0; this.slow = false;
+    this.rain = 0; this.night = 0; this.t = 0;
+    this.orbit = [0.5, 0.22]; this.dist = 1.0;
+    this.keys = {};
+    this.ctrlMode = 'joystick'; // 'joystick' | 'yoke' | 'buttons'
+    this.joyInput = { x: 0, y: 0 };   // x -> roll, y -> pitch (+down = nose up, -up = nose down)
+    this.yokeInput = { x: 0, y: 0 };  // x -> roll+yaw angle, y -> pitch (+down = nose up, -up = nose down)
+    this.courseInput = 0;             // -1 (влево) .. +1 (вправо)
+    this.sound = new SoundEngine();
+
+    this.tmpVP = new THREE.Matrix4();
+    this.tmpProj = new THREE.Matrix4();
+    this.tmpView = new THREE.Matrix4();
+    this.tmpInv = new THREE.Matrix4();
+    this.tmpReflVP = new THREE.Matrix4();
+    this.flipMat = new THREE.Matrix4().makeScale(1, -1, 1);
+    this.flipMat.elements[13] = 0.3;
+
+    this.gearDown = true;
+    this.gearAnim = 1.0;
+    this.gearMeshGeo = null;
+    this.lang = 'ru';
+    try {
+      const savedLang = localStorage.getItem('fc_lang');
+      if (savedLang === 'ru' || savedLang === 'en') this.lang = savedLang;
+    } catch (e) {}
+
+    this.initTraffic();
+    this.buildUI();
+    this.applyLang(this.lang);
+    this.bindEvents();
+    this.reset(0);
+    this.lastTime = performance.now();
+    this.rafId = requestAnimationFrame(this.loop.bind(this));
+  }
+
+  makeRT(w, h, depth = true) {
+    return new THREE.WebGLRenderTarget(Math.max(1, w), Math.max(1, h), {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      wrapS: THREE.ClampToEdgeWrapping,
+      wrapT: THREE.ClampToEdgeWrapping,
+      type: this.rtType,
+      depthBuffer: depth,
+      stencilBuffer: false,
+    });
+  }
+
+  resize() {
+    const w = this.wrap.clientWidth || window.innerWidth;
+    const h = this.wrap.clientHeight || window.innerHeight;
+    this.W = w; this.H = h;
+    this.renderer.setSize(w, h, false);
+    const dbSize = new THREE.Vector2();
+    this.renderer.getDrawingBufferSize(dbSize);
+    const bw = Math.max(1, Math.floor(dbSize.x));
+    const bh = Math.max(1, Math.floor(dbSize.y));
+
+    if (this.hdrRT) this.hdrRT.dispose();
+    if (this.reflRT) this.reflRT.dispose();
+    if (this.pingRT[0]) this.pingRT[0].dispose();
+    if (this.pingRT[1]) this.pingRT[1].dispose();
+
+    this.hdrRT = this.makeRT(bw, bh, true);
+    this.reflRT = this.makeRT(Math.floor(bw/2), Math.floor(bh/2), true);
+    this.pingRT[0] = this.makeRT(Math.floor(bw/4), Math.floor(bh/4), false);
+    this.pingRT[1] = this.makeRT(Math.floor(bw/4), Math.floor(bh/4), false);
+
+    this.sceneMat.uniforms.refl.value = this.reflRT.texture;
+    this.sceneMat.uniforms.res.value.set(bw, bh);
+    this.pMat.uniforms.hpx.value = bh;
+  }
+
+  trim(vf) {
+    return clamp((1.4 * Math.pow(this.vs / Math.max(vf, 1), 2) - 0.35) / 5, -0.07, 0.2);
+  }
+
+  clearDynamic() {
+    for (const m of this.dynMeshes) {
+      if (m.geometry !== this.chunkGeo) m.geometry.dispose();
+      this.aircraftGroup.remove(m);
+    }
+    if (this.gearMeshGeo) { this.gearMeshGeo.dispose(); this.gearMeshGeo = null; }
+    this.dynMeshes = [];
+  }
+
+  reset(scn) {
+    this.scn = scn;
+    const ac = AIRCRAFT[this.sel];
+    this.name = ac.name; this.kind = ac.kind;
+    this.vs = ac.vs; this.vmax = ac.vmax; this.thrust = ac.thrust; this.rates = ac.rates;
+    const built = ac.build();
+
+    this.clearDynamic();
+    this.parts = built.parts.map(arr => {
+      const { geo, center } = makeBufferGeometry(arr, true);
+      return { geo, c: center };
+    });
+    this.gearMeshGeo = (built.gearMesh && built.gearMesh.length) ? makeBufferGeometry(built.gearMesh, false).geo : null;
+    this.gearDown = true;
+    this.gearAnim = 1.0;
+    this.spin = built.spin ? {
+      geo: makeBufferGeometry(built.spin.data, false).geo,
+      offset: built.spin.offset,
+      axis: built.spin.axis
+    } : null;
+
+    this.gear = built.gear;
+    const seg = (a, b) => {
+      const steps = Math.floor(vDist(a, b) / 2) + 2;
+      const out = [];
+      for (let i = 0; i < steps; i++) {
+        const f = steps > 1 ? i / (steps - 1) : 0;
+        out.push([a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, a[2]+(b[2]-a[2])*f]);
+      }
+      return out;
+    };
+    const h = built.hull;
+    const hub = [0, h[2][1], 0];
+    this.hull = [].concat(h, seg(h[0], h[1]), seg(hub, h[2]), seg(hub, h[3]));
+    this.size = 5.0;
+    for (const pt of this.hull) {
+      this.size = Math.max(this.size, Math.abs(pt[0]), Math.abs(pt[1]), Math.abs(pt[2]));
+    }
+
+    const scenarios = [
+      [-450, 150, 900, 0, 0, 2],           // 0: Старт над ВПП (слева виден огромный город и Гудзон)
+      [-450, 40,  650, 0, -0.05, 1.3],     // F1: Заход на полосу
+      [-450, 11,  0,   0, 0, 2],           // F2: Краш-стена
+      [hudsonCenter(650), 16, 650, 0, -0.05, 1.3], // F3: Приводнение на Гудзон между небоскрёбами!
+      [1250, 140, 200, -Math.PI/2, 0, 2],  // F4: Полёт на большую гору
+    ];
+    let [x, y, z, yaw, pitch, k] = scenarios[scn];
+    const air = this.kind === 'air';
+    if (!air && scn === 2) z = -480;
+    if (!air && scn === 4) x = 1480;
+    this.pos = [x, y, z];
+    this.R = m3Mul(rot([0,1,0], yaw), rot([1,0,0], pitch));
+    const spd = air ? this.vs * k : (scn === 0 ? 0 : this.vs);
+    this.vel = vScale(m3Col(this.R, 2), -spd);
+    if (air) this.R = m3Mul(this.R, rot([1,0,0], this.trim(spd)));
+    this.thr = air ? Math.min(Math.pow(spd / this.vmax, 2), 1) : 0.5;
+    this.courseInput = 0;
+    const csEl = document.getElementById('course-slider');
+    const cvEl = document.getElementById('course-val');
+    if (csEl) csEl.value = '0';
+    if (cvEl) cvEl.textContent = '0';
+    this.crashed = this.ground = this.landed = this.wet = false;
+    this.debris = []; this.msg = '';
+    this.flash = this.shake = this.burn = this.angle = 0;
+    this.boom = [0, 0, 0];
+    this.obs = vAdd(vAdd(this.pos, vScale(this.vel, 3)), [80, 0, 0]);
+    this.obs[1] = terrain(this.obs[0], this.obs[2]) + 8;
+
+    if (this.traffic) for (const c of this.traffic) c.dead = false;
+    this.updateUIActive();
+    this.setStatus('');
+  }
+
+  emit(kind, pos, n, spread, vel, life, size) {
+    if (n <= 0) return;
+    for (let i = 0; i < n; i++) {
+      if (this.pHead >= this.maxP) this.pHead = 0;
+      const idx = this.pHead++;
+      const i3 = idx * 3, i4 = idx * 4;
+      this.pPos[i3]   = pos[0] + randn() * 1.5;
+      this.pPos[i3+1] = pos[1] + randn() * 1.5;
+      this.pPos[i3+2] = pos[2] + randn() * 1.5;
+      this.pVel[i3]   = vel[0] + randn() * spread;
+      this.pVel[i3+1] = vel[1] + randn() * spread;
+      this.pVel[i3+2] = vel[2] + randn() * spread;
+      this.pDat[i4]   = this.t + Math.random() * 0.25;
+      this.pDat[i4+1] = life * (0.5 + Math.random());
+      this.pDat[i4+2] = kind;
+      this.pDat[i4+3] = size * (0.5 + Math.random());
+    }
+    this.pPosAttr.needsUpdate = true;
+    this.pVelAttr.needsUpdate = true;
+    this.pDatAttr.needsUpdate = true;
+  }
+
+  crash(why, wet) {
+    const v = this.vel, sp = vLen(v);
+    this.crashed = true; this.wet = wet;
+    const tr = I18N[this.lang];
+    this.msg = `${tr.crashPrefix}: ${why}, ${Math.round(sp * 3.6)} ${tr.kmh}`;
+    this.setStatus(this.msg, 'crash');
+    this.sound.playCrash(wet, sp);
+    this.boom = [this.pos[0], this.pos[1], this.pos[2]];
+    this.flash = wet ? 0.0 : 1.0;
+    this.shake = Math.min(sp / 40, 3);
+
+    const addBody = (geo, p, R, vel, w) => {
+      this.debris.push({ geo, p: [p[0],p[1],p[2]], R: R.slice(), v: [vel[0],vel[1],vel[2]], w: [w[0],w[1],w[2]] });
+    };
+    for (const q of this.parts) {
+      const p = vAdd(this.pos, m3MulV(this.R, q.c));
+      const dv = [v[0]*rndRange(0.25,0.6) + randn()*(3+sp*0.08),
+                  v[1]*rndRange(0.25,0.6) + randn()*(3+sp*0.08) + 4 + sp*0.06,
+                  v[2]*rndRange(0.25,0.6) + randn()*(3+sp*0.08)];
+      const dw = [randn()*(0.4+sp*0.012), randn()*(0.4+sp*0.012), randn()*(0.4+sp*0.012)];
+      addBody(q.geo, p, this.R, dv, dw);
+    }
+    if (this.spin) {
+      const p = vAdd(this.pos, m3MulV(this.R, this.spin.offset));
+      addBody(this.spin.geo, p, this.R, [v[0]*0.3+8, v[1]*0.3+14, v[2]*0.3+5], [2, 9, 1]);
+    }
+    for (let i = 0; i < 60; i++) {
+      const f = rndRange(0.1, 0.9);
+      addBody(this.chunkGeo,
+        [this.pos[0]+randn()*2, this.pos[1]+randn()*2, this.pos[2]+randn()*2],
+        m3Eye(),
+        [v[0]*f + randn()*(5+sp*0.12), v[1]*f + randn()*(5+sp*0.12) + 8, v[2]*f + randn()*(5+sp*0.12)],
+        [randn()*7, randn()*7, randn()*7]);
+    }
+
+    const n = Math.floor(Math.min(2500 + sp * 30, 6500));
+    if (wet) {
+      this.emit(3, this.pos, Math.min(n * 2, 10000), 5 + sp * 0.1, [0, 12, 0], 2.2, 0.9);
+    } else {
+      this.emit(0, this.pos, n, this.size * 0.5, vScale(v, 0.25), 1.6, 2.2);
+      this.emit(2, this.pos, Math.floor(n / 2), 18 + sp * 0.15, [v[0]*0.3, v[1]*0.3+8, v[2]*0.3], 2.5, 0.35);
+      this.emit(1, this.pos, Math.floor(n / 4), this.size * 0.35, vScale(v, 0.1), 7, 4);
+    }
+  }
+
+  level(k) {
+    const yaw = Math.atan2(this.R[2], this.R[8]);
+    const T = rot([0, 1, 0], yaw);
+    const f = Math.min(k, 1);
+    const M = this.R.map((v, i) => v + (T[i] - v) * f);
+    return ortNormalize(M);
+  }
+
+  collide(dt) {
+    const hullW = this.hull.map(pt => vAdd(this.pos, m3MulV(this.R, pt)));
+    const gearW = this.gear.map(pt => vAdd(this.pos, m3MulV(this.R, pt)));
+    const sp = vLen(this.vel);
+    const x = this.pos[0], z = this.pos[2];
+    const wet = water(x, z);
+
+    // Swept collision против зданий/стен
+    for (const f of [0, 0.33, 0.66]) {
+      const off = vScale(this.vel, -dt * f);
+      for (const pt of hullW) {
+        const q = vAdd(pt, off);
+        for (const B of this.solid) {
+          if (insideSolid(q, B)) return this.crash(I18N[this.lang].whyWall, false);
+        }
+      }
+      if (this.gearDown || this.kind === 'heli') {
+        for (const pt of gearW) {
+          const q = vAdd(pt, off);
+          for (const B of this.solid) {
+            if (insideSolid(q, B)) return this.crash(I18N[this.lang].whyWall, false);
+          }
+        }
+      }
+    }
+
+    // Проверка столкновения с машинами / бензовозами на дороге
+    if (this.traffic && this.pos[1] < 24) {
+      for (const car of this.traffic) {
+        if (car.dead) continue;
+        const dx = this.pos[0] - car.x;
+        const dy = this.pos[1] - car.y;
+        const dz = this.pos[2] - car.z;
+        if (Math.abs(dy) < 5.5 && Math.hypot(dx, dz) < Math.max(this.size * 0.45, 5.5)) {
+          car.dead = true;
+          const isTanker = car.type === 'tanker';
+          this.emit(0, [car.x, car.y + 1.5, car.z], isTanker ? 1600 : 500, isTanker ? 10 : 5, [0, 10, 0], isTanker ? 2.4 : 1.4, isTanker ? 3.2 : 2.0);
+          return this.crash(isTanker ? I18N[this.lang].whyTanker : I18N[this.lang].whyCar, false);
+        }
+      }
+    }
+
+    if (sp > 8 && hullW.some(q => q[1] < terrain(q[0], q[2]))) {
+      return this.crash(I18N[this.lang].whyBody, wet);
+    }
+
+    let pen = -1e9;
+    const contactPts = (this.gearDown || this.kind === 'heli') ? gearW : hullW;
+    for (const q of contactPts) {
+      const d = terrain(q[0], q[2]) - q[1];
+      if (d > pen) pen = d;
+    }
+    this.ground = pen > -0.15;
+    if (pen <= 0) return;
+
+    if (this.kind === 'air' && !this.gearDown) {
+      return this.crash(wet ? I18N[this.lang].whyWater : I18N[this.lang].whyGear, wet);
+    }
+
+    const n = vNorm([terrain(x-4, z) - terrain(x+4, z), 8, terrain(x, z-4) - terrain(x, z+4)]);
+    const vn = vDot(this.vel, n);
+    const upN = vDot(m3Col(this.R, 1), n);
+    if (-vn > 6 || upN < 0.93 || (wet && sp > this.vs * 1.4)) {
+      return this.crash(wet ? I18N[this.lang].whyWater : I18N[this.lang].whyGround, wet);
+    }
+
+    this.pos[1] += pen;
+    if (vn < 0) this.vel = vSub(this.vel, vScale(n, vn));
+    if (this.kind === 'air' && !this.landed) { this.thr = 0; this.landed = true; }
+    const friction = wet ? 1.2 : ((this.thr < 0.05 || this.kind === 'heli') ? 0.5 : 0.02);
+    this.vel = vScale(this.vel, Math.max(0, 1 - friction * dt));
+    const pitch = Math.asin(clamp(-this.R[5], -1, 1));
+    const yaw = Math.atan2(this.R[2], this.R[8]);
+    this.R = m3Mul(rot([0,1,0], yaw), rot([1,0,0], clamp(pitch, 0, 0.25)));
+    this.msg = wet ? I18N[this.lang].splashOk : I18N[this.lang].landOk;
+    this.setStatus(this.msg, 'good');
+    if (wet) this.emit(3, this.pos, Math.min(Math.floor(sp), 120), 4, [0, 6, 0], 1.2, 0.8);
+  }
+
+  bounce(d, b) {
+    const [bx, bz, hw, hd, y0, y1, ca, sa] = b;
+    const p = d.p, v = d.v;
+    const dx = p[0] - bx, dz = p[2] - bz;
+    const lx = dx*ca + dz*sa, lz = dz*ca - dx*sa;
+    const pen0 = hw - Math.abs(lx), pen1 = hd - Math.abs(lz), pen2 = y1 - p[1];
+    let k = 0, minP = pen0;
+    if (pen1 < minP) { k = 1; minP = pen1; }
+    if (pen2 < minP) { k = 2; minP = pen2; }
+    if (minP <= 0) return;
+    if (k === 2) {
+      p[1] = y1; v[1] = Math.abs(v[1]) * 0.2; v[0] *= 0.8; v[2] *= 0.8;
+    } else {
+      const sgn = k === 0 ? (lx >= 0 ? 1 : -1) : (lz >= 0 ? 1 : -1);
+      const n = k === 0 ? [ca*sgn, 0, sa*sgn] : [-sa*sgn, 0, ca*sgn];
+      p[0] += n[0]*minP; p[1] += n[1]*minP; p[2] += n[2]*minP;
+      const vn = vDot(v, n);
+      if (vn < 0) {
+        v[0] -= n[0]*vn*1.3; v[1] -= n[1]*vn*1.3; v[2] -= n[2]*vn*1.3;
+      }
+    }
+    d.w[0] *= 0.9; d.w[1] *= 0.9; d.w[2] *= 0.9;
+  }
+
+  update(dt) {
+    this.t += dt;
+    this.flash *= Math.exp(-dt * 1.2);
+    this.shake *= Math.exp(-dt * 2.5);
+
+    if (this.crashed) {
+      for (const d of this.debris) {
+        d.v[1] -= G * dt;
+        d.p[0] += d.v[0]*dt; d.p[1] += d.v[1]*dt; d.p[2] += d.v[2]*dt;
+        const wl = vLen(d.w);
+        if (wl > 1e-4) d.R = m3Mul(rot(d.w, wl * dt), d.R);
+        const floor = terrain(d.p[0], d.p[2]) + 0.8;
+        if (d.p[1] < floor) {
+          if (water(d.p[0], d.p[2])) {
+            const f = Math.max(0, 1 - 3*dt);
+            d.v[0] *= f; d.v[2] *= f; d.v[1] = -0.6;
+            d.w[0] *= 0.95; d.w[1] *= 0.95; d.w[2] *= 0.95;
+          } else {
+            d.p[1] = floor; d.v[1] = Math.abs(d.v[1]) * 0.25;
+            d.v[0] *= 0.9; d.v[2] *= 0.9;
+            d.w[0] *= 0.85; d.w[1] *= 0.85; d.w[2] *= 0.85;
+          }
+        }
+        for (const B of this.solid) {
+          if (insideSolid(d.p, B)) this.bounce(d, B);
+        }
+      }
+      this.burn += dt;
+      if (!this.wet && this.burn < 12) {
+        const cnt = Math.min(3, this.debris.length);
+        for (let i = 0; i < cnt; i++) {
+          const p = this.debris[i].p;
+          this.emit(0, p, 8, 2, [0, 4, 0], 1.0, 1.8);
+          this.emit(1, [p[0], p[1]+2, p[2]], 2, 1.5, [2, 6, 0], 6, 3);
+        }
+      }
+      this.updateTraffic(dt);
+      this.sound.update(0, 0, this.kind, true, this.rain);
+      return;
+    }
+
+    const k = this.keys;
+    const kbPitch = (k.ArrowDown ? 1 : 0) - (k.ArrowUp ? 1 : 0);
+    const kbRoll  = (k.ArrowRight ? 1 : 0) - (k.ArrowLeft ? 1 : 0);
+    const kbYaw   = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
+    // Круглый джойстик: тянешь вверх (y<0) -> нос вниз (pitch<0); тянешь вниз (y>0) -> нос вверх (pitch>0)
+    const pitch = clamp(kbPitch + this.joyInput.y + this.yokeInput.y, -1, 1);
+    const roll  = clamp(kbRoll  + this.joyInput.x + this.yokeInput.x, -1, 1);
+    const yaw   = clamp(kbYaw   + this.yokeInput.x * 0.45 + this.courseInput, -1, 1);
+    this.thr = clamp(this.thr + ((k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0)) * dt * 0.4, 0, 1);
+
+    const [pr, rr, yr] = this.rates;
+    let acc;
+    if (this.kind === 'air') {
+      const vl = m3TMulV(this.R, this.vel);
+      const vf = -vl[2];
+      const auth = Math.min(Math.abs(vf) / this.vs, 1);
+      const aoa = Math.atan2(-vl[1], Math.max(vf, 1));
+      const beta = Math.atan2(vl[0], Math.max(vf, 1));
+      const stab = (this.ground || vf < this.vs * 0.5) ? 0 : 1;
+      this.R = m3Mul(
+        m3Mul(this.R, rot([1,0,0], (pitch*pr*auth - (aoa - this.trim(vf))*1.6*stab)*dt)),
+        m3Mul(rot([0,0,-1], roll*rr*auth*dt), rot([0,1,0], -(yaw*yr*auth + beta*2*stab)*dt))
+      );
+      const cl = Math.abs(aoa) > 0.3 ? (aoa >= 0 ? 0.5 : -0.5) : clamp(0.35 + 5*aoa, -1.2, 1.4);
+      const lift = clamp(G * Math.pow(Math.max(vf, 0) / this.vs, 2) / 1.4 * cl, -4*G, 9*G);
+      const c0 = m3Col(this.R, 0), c1 = m3Col(this.R, 1), c2 = m3Col(this.R, 2);
+      const spd = vLen(this.vel);
+      const dragK = spd * this.thrust / (this.vmax * this.vmax);
+      acc = [
+        c1[0]*lift - c0[0]*vl[0]*1.2 - c2[0]*this.thrust*this.thr - this.vel[0]*dragK,
+        c1[1]*lift - c0[1]*vl[0]*1.2 - c2[1]*this.thrust*this.thr - this.vel[1]*dragK - G,
+        c1[2]*lift - c0[2]*vl[0]*1.2 - c2[2]*this.thrust*this.thr - this.vel[2]*dragK,
+      ];
+    } else {
+      this.R = m3Mul(
+        m3Mul(this.R, rot([1,0,0], pitch*pr*dt)),
+        m3Mul(rot([0,0,-1], roll*rr*dt), rot([0,1,0], -yaw*yr*dt))
+      );
+      if (!pitch && !roll) this.R = this.level(dt * 1.2);
+      const c1 = m3Col(this.R, 1);
+      const lK = G * (1 + (this.thr - 0.5) * 1.1);
+      const dK = 0.02 + 0.0015 * vLen(this.vel);
+      acc = [
+        c1[0]*lK - this.vel[0]*dK,
+        c1[1]*lK - this.vel[1]*dK - G - this.vel[1]*0.5,
+        c1[2]*lK - this.vel[2]*dK,
+      ];
+    }
+    this.vel = [this.vel[0]+acc[0]*dt, this.vel[1]+acc[1]*dt, this.vel[2]+acc[2]*dt];
+    this.pos = [this.pos[0]+this.vel[0]*dt, this.pos[1]+this.vel[1]*dt, this.pos[2]+this.vel[2]*dt];
+    this.angle += dt * (22 + this.thr * 20);
+    const targetGear = (this.gearDown || this.kind === 'heli') ? 1 : 0;
+    this.gearAnim += (targetGear - this.gearAnim) * Math.min(1, dt * 4.5);
+    this.updateTraffic(dt);
+    this.collide(dt);
+    this.sound.update(this.thr, vLen(this.vel), this.kind, false, this.rain);
+  }
+
+  getCamera() {
+    const f = vScale(m3Col(this.R, 2), -1);
+    const fh = vNorm([f[0], 0, f[2]]);
+    const tgt = (this.crashed && this.debris.length) ? this.debris[0].p : this.pos;
+    let eye, look = tgt, up = [0, 1, 0];
+    if (this.camMode === 1 && !this.crashed) {
+      eye = vAdd(this.pos, m3MulV(this.R, vAdd(this.hull[0], [0, 1.8, -1.5])));
+      look = vAdd(eye, vScale(f, 100));
+      up = m3Col(this.R, 1);
+    } else if (this.camMode === 2) {
+      eye = this.obs.slice();
+    } else {
+      const d = (this.size * 2.2 + 10) * this.dist;
+      const back = m3MulV(rot([0, 1, 0], this.orbit[0]), vScale(fh, -1));
+      eye = [
+        tgt[0] + back[0] * d * Math.cos(this.orbit[1]),
+        tgt[1] + d * Math.sin(this.orbit[1]),
+        tgt[2] + back[2] * d * Math.cos(this.orbit[1]),
+      ];
+      eye[1] = Math.max(eye[1], terrain(eye[0], eye[2]) + 1.5);
+    }
+    if (this.shake > 0.005) {
+      eye = [eye[0]+randn()*this.shake*0.3, eye[1]+randn()*this.shake*0.3, eye[2]+randn()*this.shake*0.3];
+    }
+    return { eye, tgt: look, up };
+  }
+
+  syncDynamicMeshes() {
+    // Сопоставляем меши текущим частям / обломкам (пересоздаём только при смене состояния)
+    const items = [];
+    if (this.crashed) {
+      for (const d of this.debris) items.push({ geo: d.geo, mat: m3ToTHREE(d.R, d.p) });
+    } else {
+      for (const q of this.parts) {
+        const p = vAdd(this.pos, m3MulV(this.R, q.c));
+        items.push({ geo: q.geo, mat: m3ToTHREE(this.R, p) });
+      }
+      if (this.gearMeshGeo && this.gearAnim > 0.04) {
+        const lift = (1 - this.gearAnim) * 2.2;
+        const pG = vAdd(this.pos, m3MulV(this.R, [0, lift, 0]));
+        items.push({ geo: this.gearMeshGeo, mat: m3ToTHREE(this.R, pG) });
+      }
+      if (this.spin) {
+        const R2 = m3Mul(this.R, rot(this.spin.axis, this.angle));
+        const p2 = vAdd(this.pos, m3MulV(this.R, this.spin.offset));
+        items.push({ geo: this.spin.geo, mat: m3ToTHREE(R2, p2) });
+      }
+    }
+    return items;
+  }
+
+  drawPass(target, vpMat, eye, mirror) {
+    this.renderer.setRenderTarget(target);
+    this.renderer.clear(true, true, false);
+
+    this.sharedUniforms.cam.value.set(eye[0], eye[1], eye[2]);
+    this.sharedUniforms.uVP.value.copy(vpMat);
+    this.tmpInv.copy(vpMat).invert();
+    this.skyMat.uniforms.inv.value.copy(this.tmpInv);
+    this.sceneMat.uniforms.mirror.value = mirror;
+    this.sceneMat.uniforms.boom.value.set(this.boom[0], this.boom[1], this.boom[2], this.flash);
+
+    // 1. Небо
+    this.renderer.render(this.skyScene, this.orthoCam);
+
+    // 2. Мир
+    this.sceneMat.uniforms.uModel.value.identity();
+    this.renderer.render(this.mainScene, this.orthoCam);
+
+    // 3. Динамические части (рисуем каждый объект со своей матрицей uModel)
+    const items = this.currentItems;
+    for (let i = 0; i < items.length; i++) {
+      this.sceneMat.uniforms.uModel.value.copy(items[i].mat);
+      this.singleMesh.geometry = items[i].geo;
+      this.renderer.render(this.singleScene, this.orthoCam);
+    }
+
+    // 3b. Живой трафик (пропускаем в зеркальном проходе для скорости на Android)
+    if (mirror === 0 && this.traffic && this.traffic.length) {
+      for (let i = 0; i < this.traffic.length; i++) {
+        const car = this.traffic[i];
+        if (car.dead) continue;
+        // Лёгкая отсечка дальних машин (>2200 м от камеры)
+        if (Math.abs(car.x - eye[0]) > 2200 || Math.abs(car.z - eye[2]) > 2200) continue;
+        this.sceneMat.uniforms.uModel.value.copy(car.mat);
+        this.singleMesh.geometry = car.geo;
+        this.renderer.render(this.singleScene, this.orthoCam);
+      }
+    }
+
+    // 4. Частицы и дождь
+    this.rainLines.visible = this.rain > 0 && mirror === 0;
+    this.renderer.render(this.fxScene, this.orthoCam);
+  }
+
+  render() {
+    if (!this.singleScene) {
+      this.singleScene = new THREE.Scene();
+      this.singleMesh = new THREE.Mesh(this.chunkGeo, this.sceneMat);
+      this.singleMesh.frustumCulled = false;
+      this.singleScene.add(this.singleMesh);
+    }
+
+    const { eye, tgt, up } = this.getCamera();
+    const halfH = Math.tan(THREE.MathUtils.degToRad(65) / 2);
+    const halfW = halfH * (this.W / Math.max(this.H, 1));
+    this.tmpProj.makePerspective(-halfW, halfW, halfH, -halfH, 1.0, 24000.0);
+    this.tmpView.lookAt(
+      new THREE.Vector3(eye[0], eye[1], eye[2]),
+      new THREE.Vector3(tgt[0], tgt[1], tgt[2]),
+      new THREE.Vector3(up[0], up[1], up[2])
+    ).setPosition(eye[0], eye[1], eye[2]).invert();
+    this.tmpVP.multiplyMatrices(this.tmpProj, this.tmpView);
+
+    const sunDir = [-0.45, 0.28, -0.8];
+    const sl = vLen(sunDir);
+    const sx = sunDir[0]/sl, sy = sunDir[1]/sl, sz = sunDir[2]/sl;
+    const dayF = (1 - this.rain * 0.8) * (1 - this.night);
+    this.sharedUniforms.sun.value.set(sx, sy, sz);
+    this.sharedUniforms.suncol.value.set(
+      7*dayF + 0.25*this.night,
+      4.8*dayF + 0.35*this.night,
+      3*dayF + 0.6*this.night
+    );
+    this.sharedUniforms.time.value = this.t;
+    this.sharedUniforms.rain.value = this.rain;
+    this.sharedUniforms.night.value = this.night;
+
+    this.currentItems = this.syncDynamicMeshes();
+
+    // Зеркальный проход для отражений воды и луж
+    this.tmpReflVP.multiplyMatrices(this.tmpVP, this.flipMat);
+    this.drawPass(this.reflRT, this.tmpReflVP, [eye[0], 0.3 - eye[1], eye[2]], 1);
+
+    // Основной HDR-проход
+    this.drawPass(this.hdrRT, this.tmpVP, eye, 0);
+
+    // Bloom + God rays + ACES tone mapping
+    const pm = this.postMat.uniforms;
+    const [rt0, rt1] = this.pingRT;
+
+    // Bright pass
+    pm.mode.value = 0; pm.a.value = this.hdrRT.texture; pm.b.value = this.hdrRT.texture;
+    this.renderer.setRenderTarget(rt0);
+    this.renderer.render(this.postScene, this.orthoCam);
+
+    // 3-pass separable Gaussian blur
+    pm.mode.value = 1;
+    for (let i = 1; i <= 3; i++) {
+      pm.a.value = rt0.texture; pm.dir.value.set(i * 4 / this.W, 0);
+      this.renderer.setRenderTarget(rt1);
+      this.renderer.render(this.postScene, this.orthoCam);
+
+      pm.a.value = rt1.texture; pm.dir.value.set(0, i * 4 / this.H);
+      this.renderer.setRenderTarget(rt0);
+      this.renderer.render(this.postScene, this.orthoCam);
+    }
+
+    // Sun UV for god rays
+    const sp = new THREE.Vector4(eye[0] + sx*1000, eye[1] + sy*1000, eye[2] + sz*1000, 1).applyMatrix4(this.tmpVP);
+    let sunX = 0.5, sunY = 0.5, rays = 0;
+    if (sp.w > 0) {
+      sunX = sp.x / sp.w * 0.5 + 0.5;
+      sunY = sp.y / sp.w * 0.5 + 0.5;
+      rays = Math.max(0, 1 - Math.hypot(sunX - 0.5, sunY - 0.5)) * (1 - this.rain) * (1 - this.night * 0.8);
+    }
+
+    pm.mode.value = 2;
+    pm.a.value = this.hdrRT.texture;
+    pm.b.value = rt0.texture;
+    pm.sunuv.value.set(sunX, sunY);
+    pm.rays.value = rays;
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.postScene, this.orthoCam);
+  }
+
+  loop(now) {
+    this.rafId = requestAnimationFrame(this.loop.bind(this));
+    const rawDt = Math.min((now - this.lastTime) / 1000, 1 / 30);
+    this.lastTime = now;
+    const dt = rawDt * (this.slow ? 0.2 : 1);
+
+    this.update(dt);
+    this.render();
+    this.updateTelemetry();
+  }
+
+  // ---- UI ----
+  buildUI() {
+    const acBar = document.getElementById('ac-bar');
+    AIRCRAFT.forEach((ac, i) => {
+      const b = document.createElement('button');
+      b.className = 'menu-btn' + (i === 0 ? ' active' : '');
+      b.dataset.ac = String(i);
+      b.textContent = `${i+1}. ${ac.name}`;
+      b.addEventListener('click', () => {
+        this.sound.resume();
+        this.sel = i;
+        this.reset(0);
+        document.getElementById('menu-drawer').classList.remove('open');
+        document.getElementById('btn-menu').classList.remove('active');
+      });
+      acBar.appendChild(b);
+    });
+    document.querySelectorAll('[data-scn]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.sound.resume();
+        this.reset(parseInt(btn.dataset.scn, 10));
+        document.getElementById('menu-drawer').classList.remove('open');
+        document.getElementById('btn-menu').classList.remove('active');
+      });
+    });
+
+    // Кнопка Меню (раскрывает/закрывает панель настроек)
+    const menuBtn = document.getElementById('btn-menu');
+    const menuDrawer = document.getElementById('menu-drawer');
+    menuBtn.addEventListener('click', () => {
+      this.sound.resume();
+      const open = menuDrawer.classList.toggle('open');
+      menuBtn.classList.toggle('active', open);
+    });
+
+    document.getElementById('btn-gear').addEventListener('click', () => { this.sound.resume(); this.toggleGear(); });
+    document.querySelectorAll('[data-lang]').forEach(btn => {
+      btn.addEventListener('click', () => { this.sound.resume(); this.applyLang(btn.dataset.lang); });
+    });
+    document.getElementById('btn-cam').addEventListener('click', () => this.cycleCamera());
+    document.getElementById('btn-rain').addEventListener('click', () => this.toggleRain());
+    document.getElementById('btn-night').addEventListener('click', () => this.toggleNight());
+    document.getElementById('btn-slow').addEventListener('click', () => this.toggleSlow());
+    document.getElementById('btn-reset').addEventListener('click', () => this.reset(this.scn));
+    // Переключатель 3 режимов управления: Джойстик / Штурвал / Кнопки
+    document.querySelectorAll('#ctrl-switch button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.sound.resume();
+        this.setCtrlMode(btn.dataset.ctrl);
+      });
+    });
+
+    // Ползунок тяги (правый нижний угол)
+    this._draggingThrottle = false;
+    const thrSlider = document.getElementById('throttle-slider');
+    thrSlider.addEventListener('pointerdown', () => { this._draggingThrottle = true; this.sound.resume(); });
+    window.addEventListener('pointerup', () => { this._draggingThrottle = false; });
+    thrSlider.addEventListener('input', () => {
+      this.thr = clamp(parseFloat(thrSlider.value) / 100, 0, 1);
+      document.getElementById('throttle-val').textContent = `${Math.round(this.thr * 100)}%`;
+    });
+
+    // Ползунок курса (поворот влево/вправо, значение сохраняется)
+    const courseSlider = document.getElementById('course-slider');
+    const courseVal = document.getElementById('course-val');
+    const resetCourse = () => {
+      this.courseInput = 0;
+      courseSlider.value = '0';
+      courseVal.textContent = '0';
+    };
+    courseSlider.addEventListener('pointerdown', () => { this.sound.resume(); });
+    courseSlider.addEventListener('input', () => {
+      const v = clamp(parseFloat(courseSlider.value) / 100, -1, 1);
+      this.courseInput = v;
+      const pct = Math.round(Math.abs(v) * 100);
+      courseVal.textContent = pct === 0 ? '0' : (v < 0 ? `◀ ${pct}%` : `▶ ${pct}%`);
+    });
+    courseVal.style.cursor = 'pointer';
+    courseVal.title = 'Нажми, чтобы сбросить курс в 0';
+    courseVal.addEventListener('click', resetCourse);
+    document.getElementById('btn-course-reset').addEventListener('click', () => {
+      this.sound.resume();
+      resetCourse();
+    });
+
+    // Горизонтальный режим (fullscreen + lock landscape)
+    const rotOv = document.getElementById('rotate-overlay');
+    document.getElementById('btn-dismiss-rotate').addEventListener('click', () => {
+      rotOv.classList.add('dismissed');
+    });
+    document.getElementById('btn-go-landscape').addEventListener('click', async () => {
+      this.sound.resume();
+      try {
+        if (document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+        }
+        if (screen.orientation && screen.orientation.lock) {
+          await screen.orientation.lock('landscape');
+        }
+      } catch (e) {}
+      rotOv.classList.add('dismissed');
+    });
+
+    this.initJoystick();
+    this.initYoke();
+    document.getElementById('btn-audio').addEventListener('click', () => {
+      this.sound.resume();
+      const next = !this.sound.muted;
+      this.sound.setMuted(next);
+      document.getElementById('btn-audio').textContent = next ? I18N[this.lang].soundOff : I18N[this.lang].soundOn;
+      document.getElementById('btn-audio').classList.toggle('active', !next);
+    });
+    // Выбор ориентации на старте (Горизонтально / Вертикально)
+    const orientModal = document.getElementById('orient-start');
+    document.getElementById('choose-landscape').addEventListener('click', () => this.applyOrientation('landscape'));
+    document.getElementById('choose-portrait').addEventListener('click', () => this.applyOrientation('portrait'));
+    document.getElementById('btn-orient').addEventListener('click', () => {
+      document.getElementById('menu-drawer').classList.remove('open');
+      document.getElementById('btn-menu').classList.remove('active');
+      orientModal.classList.remove('hidden');
+    });
+
+    const helpModal = document.getElementById('help-modal');
+    document.getElementById('btn-help').addEventListener('click', () => helpModal.classList.add('open'));
+    document.getElementById('btn-help-close').addEventListener('click', () => helpModal.classList.remove('open'));
+    helpModal.addEventListener('click', e => { if (e.target === helpModal) helpModal.classList.remove('open'); });
+
+    // Touch buttons
+    document.querySelectorAll('.tbtn[data-key]').forEach(btn => {
+      const code = btn.dataset.key;
+      const down = e => { e.preventDefault(); this.sound.resume(); this.keys[code] = true; btn.classList.add('pressed'); };
+      const up = e => { e.preventDefault(); this.keys[code] = false; btn.classList.remove('pressed'); };
+      btn.addEventListener('pointerdown', down);
+      btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointerleave', up);
+      btn.addEventListener('pointercancel', up);
+    });
+
+    this.setCtrlMode('joystick');
+  }
+
+  updateUIActive() {
+    document.querySelectorAll('[data-ac]').forEach(el => {
+      el.classList.toggle('active', parseInt(el.dataset.ac, 10) === this.sel);
+    });
+    document.querySelectorAll('[data-scn]').forEach(el => {
+      el.classList.toggle('active', parseInt(el.dataset.scn, 10) === this.scn);
+    });
+    document.getElementById('tel-num').textContent = String(this.sel + 1);
+    document.getElementById('tel-name').textContent = this.name;
+    document.getElementById('btn-rain').classList.toggle('active', this.rain > 0);
+    document.getElementById('btn-night').classList.toggle('active', this.night > 0);
+    document.getElementById('btn-slow').classList.toggle('active', this.slow);
+    const tr = I18N[this.lang || 'ru'];
+    const gearBtn = document.getElementById('btn-gear');
+    const gearTxt = document.getElementById('gear-txt');
+    if (gearBtn && gearTxt) {
+      if (this.kind !== 'air') {
+        gearTxt.textContent = tr.skids;
+        gearBtn.classList.remove('active');
+        gearBtn.disabled = true;
+      } else {
+        gearBtn.disabled = false;
+        gearTxt.textContent = this.gearDown ? tr.gearDown : tr.gearUp;
+        gearBtn.classList.toggle('active', this.gearDown);
+      }
+    }
+    const bo = document.getElementById('btn-orient');
+    if (bo && this.orientPref) bo.textContent = this.orientPref === 'landscape' ? tr.screenLand : tr.screenPort;
+
+  }
+
+  setStatus(text, type = '') {
+    const el = document.getElementById('hud-status');
+    if (!text) { el.className = 'hud-glass'; el.textContent = ''; return; }
+    el.textContent = text;
+    el.className = 'hud-glass show ' + type;
+  }
+
+  updateTelemetry() {
+    const spdKmh = Math.round(vLen(this.vel) * 3.6);
+    const alt = Math.round(this.pos[1] - terrain(this.pos[0], this.pos[2]));
+    const thrPct = Math.round(this.thr * 100);
+    document.getElementById('tel-spd').textContent = `${spdKmh} ${I18N[this.lang || 'ru'].kmh}`;
+    document.getElementById('tel-alt').textContent = `${alt} ${I18N[this.lang || 'ru'].m}`;
+    document.getElementById('tel-thr').textContent = `${thrPct}%`;
+    document.getElementById('tel-thr-fill').style.width = `${thrPct}%`;
+    const sl = document.getElementById('throttle-slider');
+    if (sl && !this._draggingThrottle) sl.value = String(thrPct);
+    const tv = document.getElementById('throttle-val');
+    if (tv) tv.textContent = `${thrPct}%`;
+  }
+
+  cycleCamera() { this.camMode = (this.camMode + 1) % 3; this.updateUIActive(); }
+  toggleRain()  { this.rain = 1 - this.rain; this.updateUIActive(); }
+  toggleNight() { this.night = 1 - this.night; this.updateUIActive(); }
+  toggleSlow()  { this.slow = !this.slow; this.updateUIActive(); }
+
+  initTraffic() {
+    this.vehGeos = {
+      sedanRed:    makeVehicleGeo('sedan', [0.75, 0.12, 0.1]),
+      sedanBlue:   makeVehicleGeo('sedan', [0.1, 0.3, 0.7]),
+      sedanYellow: makeVehicleGeo('sedan', [0.85, 0.68, 0.08]),
+      sedanWhite:  makeVehicleGeo('sedan', [0.82, 0.84, 0.86]),
+      sedanGreen:  makeVehicleGeo('sedan', [0.12, 0.52, 0.25]),
+      police:      makeVehicleGeo('police', [0.1, 0.1, 0.1]),
+      ambulance:   makeVehicleGeo('ambulance', [0.9, 0.9, 0.9]),
+      truckBlue:   makeVehicleGeo('truck', [0.12, 0.34, 0.65]),
+      truckOrange: makeVehicleGeo('truck', [0.82, 0.38, 0.08]),
+      tanker:      makeVehicleGeo('tanker', [0.8, 0.15, 0.08]),
+    };
+    const pool = [
+      { key: 'sedanRed',    type: 'sedan' },
+      { key: 'sedanBlue',   type: 'sedan' },
+      { key: 'sedanYellow', type: 'sedan' },
+      { key: 'sedanWhite',  type: 'sedan' },
+      { key: 'sedanGreen',  type: 'sedan' },
+      { key: 'police',      type: 'police' },
+      { key: 'ambulance',   type: 'ambulance' },
+      { key: 'truckBlue',   type: 'truck' },
+      { key: 'truckOrange', type: 'truck' },
+      { key: 'tanker',      type: 'tanker' },
+    ];
+
+    this.traffic = [];
+    const pushCar = (axis, laneCoord, pos, dir, spd) => {
+      const pick = pool[Math.floor(rnd() * pool.length)];
+      const car = {
+        axis, laneCoord, pos, dir, spd,
+        type: pick.type, geo: this.vehGeos[pick.key],
+        x: 0, y: 0.1, z: 0, dead: false,
+        mat: new THREE.Matrix4(),
+      };
+      this.placeCar(car);
+      this.traffic.push(car);
+    };
+
+    // Север-Юг (проспекты по обе стороны Гудзона, мимо ВПП)
+    const nsLanes = [-1020, -860, -700, -540, -340, -260, 260, 340, 500, 660, 820, 980];
+    for (const lane of nsLanes) {
+      for (let i = 0; i < 4; i++) {
+        const dir = (i % 2 === 0) ? 1 : -1;
+        pushCar('z', lane + dir * 3.0, rndRange(-1300, 1300), dir, rndRange(16, 30));
+      }
+    }
+
+    // Восток-Запад (3 моста через Гудзон: z = -880, 0, 920)
+    const ewBridges = [-880, 0, 920];
+    for (const bz of ewBridges) {
+      for (let i = 0; i < 10; i++) {
+        const dir = (i % 2 === 0) ? 1 : -1;
+        pushCar('x', bz + dir * 4.5, rndRange(-1050, 1050), dir, rndRange(18, 32));
+      }
+    }
+  }
+
+  placeCar(car) {
+    if (car.axis === 'z') {
+      car.x = car.laneCoord;
+      car.z = car.pos;
+      car.y = 0.05;
+      const yaw = car.dir > 0 ? Math.PI : 0; // модель смотрит в -Z
+      car.mat.makeRotationY(yaw).setPosition(car.x, car.y, car.z);
+    } else {
+      car.x = car.pos;
+      car.z = car.laneCoord;
+      // Плавный заезд на мост над Гудзоном (настил y = 17.5)
+      const inRiver = Math.abs(car.x - hudsonCenter(car.z)) < HUDSON_HALF_W + 26;
+      car.y = inRiver ? 17.5 : 0.05;
+      const yaw = car.dir > 0 ? -Math.PI / 2 : Math.PI / 2;
+      car.mat.makeRotationY(yaw).setPosition(car.x, car.y, car.z);
+    }
+  }
+
+  updateTraffic(dt) {
+    if (!this.traffic) return;
+    for (let i = 0; i < this.traffic.length; i++) {
+      const car = this.traffic[i];
+      if (car.dead) continue;
+      car.pos += car.dir * car.spd * dt;
+      const lim = car.axis === 'z' ? 1420 : 1120;
+      if (car.pos > lim) car.pos = -lim;
+      if (car.pos < -lim) car.pos = lim;
+      this.placeCar(car);
+    }
+  }
+
+  toggleGear() {
+    if (this.kind !== 'air') return;
+    this.gearDown = !this.gearDown;
+    this.updateUIActive();
+  }
+
+  applyLang(lang) {
+    this.lang = (lang === 'en') ? 'en' : 'ru';
+    try { localStorage.setItem('fc_lang', this.lang); } catch (e) {}
+    const tr = I18N[this.lang];
+    document.documentElement.lang = this.lang;
+
+    const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setText('orient-title', tr.title);
+    setText('orient-sub', tr.chooseOrient);
+    setText('orient-land-t', tr.landTitle);
+    setText('orient-land-s', tr.landSub);
+    setText('orient-port-t', tr.portTitle);
+    setText('orient-port-s', tr.portSub);
+    setText('rot-title', tr.rotTitle);
+    setText('rot-desc', tr.rotDesc);
+    setText('btn-go-landscape', tr.fullscreen);
+    setText('btn-dismiss-rotate', tr.cont);
+
+    setText('lbl-spd', tr.spd);
+    setText('lbl-alt', tr.alt);
+    setText('lbl-thr', tr.thr);
+    setText('lbl-thr-box', tr.thr);
+    setText('lbl-course', tr.course);
+    setText('menu-txt', tr.menu);
+    setText('lbl-ctrl-sec', tr.ctrlSec);
+    setText('lbl-scn-sec', tr.scnSec);
+    setText('lbl-ac-sec', tr.acSec);
+    setText('lbl-env-sec', tr.envSec);
+    setText('lbl-joy-top', tr.joyTop);
+    setText('lbl-joy-bot', tr.joyBot);
+    setText('lbl-yoke-hint', tr.yokeHint);
+    setText('btn-rain', tr.rain);
+    setText('btn-night', tr.night);
+    setText('btn-slow', tr.slow);
+    setText('btn-help', tr.helpBtn);
+    setText('btn-help-close', tr.close);
+    setText('btn-audio', this.sound.muted ? tr.soundOff : tr.soundOn);
+
+    document.querySelectorAll('#ctrl-switch [data-ctrl="joystick"]').forEach(b => b.textContent = tr.ctrlJoy);
+    document.querySelectorAll('#ctrl-switch [data-ctrl="yoke"]').forEach(b => b.textContent = tr.ctrlYoke);
+    document.querySelectorAll('#ctrl-switch [data-ctrl="buttons"]').forEach(b => b.textContent = tr.ctrlBtn);
+    document.querySelectorAll('[data-scn]').forEach(b => {
+      const idx = parseInt(b.dataset.scn, 10);
+      if (tr.scns[idx]) b.textContent = tr.scns[idx];
+    });
+    document.querySelectorAll('[data-lang]').forEach(b => {
+      b.classList.toggle('active', b.dataset.lang === this.lang);
+    });
+    this.updateUIActive();
+  }
+
+  async applyOrientation(mode) {
+    this.sound.resume();
+    this.orientPref = mode;
+    const isLand = mode === 'landscape';
+    document.body.classList.toggle('mode-landscape', isLand);
+    document.body.classList.toggle('mode-portrait', !isLand);
+    document.getElementById('orient-start').classList.add('hidden');
+    document.getElementById('rotate-overlay').classList.toggle('dismissed', !isLand);
+    const btnOrient = document.getElementById('btn-orient');
+    if (btnOrient) btnOrient.textContent = isLand ? 'Экран: Гориз.' : 'Экран: Верт.';
+    try {
+      if (isLand && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      }
+      if (screen.orientation && screen.orientation.lock) {
+        await screen.orientation.lock(isLand ? 'landscape' : 'portrait');
+      }
+    } catch (e) {}
+    setTimeout(() => this.resize(), 120);
+  }
+
+  setCtrlMode(mode) {
+    this.ctrlMode = mode;
+    this.joyInput.x = 0; this.joyInput.y = 0;
+    this.yokeInput.x = 0; this.yokeInput.y = 0;
+    const knob = document.getElementById('joystick-knob');
+    if (knob) knob.style.transform = 'translate(-50%, -50%)';
+    const svg = document.getElementById('yoke-svg');
+    if (svg) svg.style.transform = 'rotate(0deg)';
+
+    document.querySelectorAll('#ctrl-switch button').forEach(b => {
+      b.classList.toggle('active', b.dataset.ctrl === mode);
+    });
+    document.getElementById('joystick-zone').classList.toggle('active', mode === 'joystick');
+    document.getElementById('yoke-zone').classList.toggle('active', mode === 'yoke');
+    document.getElementById('buttons-zone').classList.toggle('active', mode === 'buttons');
+  }
+
+  initJoystick() {
+    const zone = document.getElementById('joystick-zone');
+    const knob = document.getElementById('joystick-knob');
+    let activeId = null;
+
+    const update = (clientX, clientY) => {
+      const rect = zone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxR = rect.width * 0.36;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = dx / dist * maxR;
+        dy = dy / dist * maxR;
+      }
+      knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+      // Вверх (dy < 0) -> нос вниз (y < 0); вниз (dy > 0) -> нос вверх (y > 0)
+      this.joyInput.x = dx / maxR;
+      this.joyInput.y = dy / maxR;
+    };
+
+    const reset = () => {
+      activeId = null;
+      this.joyInput.x = 0;
+      this.joyInput.y = 0;
+      knob.style.transform = 'translate(-50%, -50%)';
+    };
+
+    zone.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      this.sound.resume();
+      activeId = e.pointerId;
+      zone.setPointerCapture(e.pointerId);
+      update(e.clientX, e.clientY);
+    });
+    zone.addEventListener('pointermove', e => {
+      if (e.pointerId !== activeId) return;
+      e.preventDefault(); e.stopPropagation();
+      update(e.clientX, e.clientY);
+    });
+    zone.addEventListener('pointerup', e => { if (e.pointerId === activeId) reset(); });
+    zone.addEventListener('pointercancel', e => { if (e.pointerId === activeId) reset(); });
+  }
+
+  initYoke() {
+    const zone = document.getElementById('yoke-zone');
+    const svg = document.getElementById('yoke-svg');
+    let activeId = null;
+
+    const update = (clientX, clientY) => {
+      const rect = zone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxR = rect.width * 0.42;
+      const nx = clamp((clientX - cx) / maxR, -1, 1);
+      const ny = clamp((clientY - cy) / maxR, -1, 1);
+      const deg = nx * 70;
+      svg.style.transform = `translateY(${ny * 10}px) rotate(${deg}deg)`;
+      this.yokeInput.x = nx;
+      this.yokeInput.y = ny; // вверх -> нос вниз, вниз -> нос вверх
+    };
+
+    const reset = () => {
+      activeId = null;
+      this.yokeInput.x = 0;
+      this.yokeInput.y = 0;
+      svg.style.transform = 'translateY(0px) rotate(0deg)';
+    };
+
+    zone.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      this.sound.resume();
+      activeId = e.pointerId;
+      zone.setPointerCapture(e.pointerId);
+      update(e.clientX, e.clientY);
+    });
+    zone.addEventListener('pointermove', e => {
+      if (e.pointerId !== activeId) return;
+      e.preventDefault(); e.stopPropagation();
+      update(e.clientX, e.clientY);
+    });
+    zone.addEventListener('pointerup', e => { if (e.pointerId === activeId) reset(); });
+    zone.addEventListener('pointercancel', e => { if (e.pointerId === activeId) reset(); });
+  }
+
+  bindEvents() {
+    window.addEventListener('resize', () => this.resize());
+    window.addEventListener('keydown', e => {
+      this.sound.resume();
+      const prevent = ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Tab','F1','F2','F3','F4','Space'];
+      if (prevent.includes(e.code) || prevent.includes(e.key)) e.preventDefault();
+      this.keys[e.code] = true;
+      if (e.repeat) return;
+
+      if (e.code >= 'Digit1' && e.code <= 'Digit7') {
+        this.sel = parseInt(e.code.slice(5), 10) - 1;
+        this.reset(0);
+      } else if (e.code === 'F1') this.reset(1);
+      else if (e.code === 'F2') this.reset(2);
+      else if (e.code === 'F3') this.reset(3);
+      else if (e.code === 'F4') this.reset(4);
+      else if (e.code === 'KeyR') this.reset(this.scn);
+      else if (e.code === 'KeyP') this.toggleRain();
+      else if (e.code === 'KeyN') this.toggleNight();
+      else if (e.code === 'KeyC') this.cycleCamera();
+      else if (e.code === 'KeyG') this.toggleGear();
+      else if (e.code === 'Tab') this.toggleSlow();
+      else if (e.key === '?' || e.code === 'KeyH') {
+        document.getElementById('help-modal').classList.toggle('open');
+      } else if (e.code === 'Escape') {
+        document.getElementById('help-modal').classList.remove('open');
+        document.getElementById('menu-drawer').classList.remove('open');
+        document.getElementById('btn-menu').classList.remove('active');
+      }
+    });
+    window.addEventListener('keyup', e => { this.keys[e.code] = false; });
+    window.addEventListener('blur', () => { this.keys = {}; });
+
+    // Orbit mouse / touch drag
+    let dragging = false, lx = 0, ly = 0;
+    const dom = this.renderer.domElement;
+    dom.addEventListener('pointerdown', e => {
+      this.sound.resume();
+      if (this.orientPref === 'landscape' && screen.orientation && screen.orientation.lock && window.innerHeight > window.innerWidth) {
+        screen.orientation.lock('landscape').catch(() => {});
+      }
+      dragging = true; lx = e.clientX; ly = e.clientY;
+      dom.setPointerCapture(e.pointerId);
+    });
+    dom.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const dx = e.clientX - lx, dy = e.clientY - ly;
+      lx = e.clientX; ly = e.clientY;
+      this.orbit[0] -= dx * 0.006;
+      this.orbit[1] = clamp(this.orbit[1] + dy * 0.005, -0.1, 1.4);
+    });
+    dom.addEventListener('pointerup', () => { dragging = false; });
+    dom.addEventListener('pointercancel', () => { dragging = false; });
+    dom.addEventListener('wheel', e => {
+      e.preventDefault();
+      this.dist = clamp(this.dist * Math.pow(0.9, -e.deltaY / 100), 0.3, 5);
+    }, { passive: false });
+  }
+}
+
+window.addEventListener('load', () => {
+  window._game = new FlightCrashGame();
+});
+})();
+</script>
+</body>
+</html>
